@@ -1,0 +1,14 @@
+# Changelog
+
+## 0.0.1 — 2026-12-25
+
+- Initial extraction of the RSI engine from `loom.extensions.rsi` (loom-runtime 0.0.11) into
+  the independent `loom-evolve` package, per the three-layer split ADR
+  (`loom/docs/design/loom-rsi-three-layer-split-20261225.md`).
+- Lift-and-shift: engine, deterministic task suites + sandbox, zero-key example, contract tests,
+  pre-registered M4/R2 experiment runners, and preserved negative-result evidence.
+- Imports rebased to `loom_evolve`; framework imports (`loom.workflow`, `loom.extensions.registry`,
+  `loom.core`) unchanged and resolved via the `loom-runtime` dependency.
+- Governance still lives inside the engine for this first cut; refactor toward the runtime-enforced
+  `loom.workflow.governance` boundary hook is tracked in `docs/roadmap.md` (R1).
+- License Apache-2.0; local dev installs `loom-runtime` editable from `../loom`.
