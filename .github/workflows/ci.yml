@@ -1,0 +1,25 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          version: latest
+      # --no-sources ignores the local editable ../loom dev source and resolves
+      # loom-runtime from PyPI, so CI is independent of the framework checkout.
+      - name: Install
+        run: uv sync --no-sources --extra dev
+      - name: Lint
+        run: uv run --no-sync ruff check .
+      - name: Tests
+        run: uv run --no-sync pytest -q
+      - name: Zero-key example
+        run: LOOM_REAL_MODEL=0 PYTHONPATH=src uv run --no-sync python examples/rsi_spec_evolution.py
