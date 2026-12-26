@@ -10,7 +10,13 @@
   classification with orthogonal flaky criteria; never relaxes `calibration_gates`.
 - R4: GEPA-compatible adapter (`gepa_adapter.py`): `evaluate` + `make_reflective_dataset`
   with sanitized dev-only reflective data; duck-typed, no hard gepa dependency.
+- R5: matched selection ablation (`selection_ablation.py`) with greedy/random/MAP-Elites/island
+  arms and fixed-pool/seed/budget fingerprints.
+- R6: evaluation integrity primitives (`integrity.py`) for manifest commitments, journal digests,
+  path containment, and proposer-context contamination categories.
 - Public exports added for all three modules; 43 new deterministic tests (175 total).
+- R2 real-model calibration attempt on 2026-12-26 was interrupted by the local Docker checker
+  image pull blocking on `python:3.12-slim`; no model conclusion was recorded.
 - R1 boundary integration (lane `chengyingshe/boundary-hook`): new `GovernedBoundary` adapter
   (`loom_evolve.boundary`) routes candidate admission, submission journaling and promotion through
   the runtime-enforced `loom.workflow.governance.SpecBoundary`; sealed-eval helpers
