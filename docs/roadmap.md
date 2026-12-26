@@ -57,10 +57,14 @@
 - 借鉴 HGM CMP（clade metaproductivity，用后代统计估自改潜力）与 quality-diversity archive。
 - 任何组件（岛模型/新颖性过滤/bandit 选模）须做**匹配消融**归因，避免"不清楚哪个组件承重"。
   判据：组件优势在匹配选择规则后仍成立。
+- 进展（2026-12-26）：`selection_ablation.py` 提供 greedy/random/MAP-Elites/island
+  四个策略臂，固定候选池指纹、预算、选择数量与 seed；3 项确定性测试通过，真实实验待跑。
 
 ### R6（中）评测完整性与防污染
 - 密封集哈希承诺 + 运行时篡改告警（不仅防训练污染，也防运行时评估器篡改，METR 43× 教训）。
 - 借鉴 SWE-bench-Live 轨迹审计、SEMP"注册模型再上持出集"。判据：journal 篡改可检、sealed 承诺校验。
+- 进展（2026-12-26）：`integrity.py` 提供稳定 manifest/commitment、文件完整性校验、journal digest
+  校验、路径逃逸拒绝与 proposer context 污染探针；8 项针对性测试通过。尚未自动插入 evaluator 主路径。
 
 ### R7（中）遗忘/修剪机制
 - 持续自改进必须带遗忘（Claude Code 规则只增不减→膨胀 1200% 教训）。判据：规则/记忆有条目上限、
