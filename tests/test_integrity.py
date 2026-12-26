@@ -1,8 +1,8 @@
 import json
 
 import pytest
-
 from loom.workflow import Journal
+
 from loom_evolve.integrity import (
     build_manifest,
     contamination_categories,

@@ -109,8 +109,8 @@ def record_journal_digest(journal: Any, *, label: str = "evaluation") -> str:
     return digest
 
 
-def verify_journal_digest(journal: Any, expected: str) -> bool:
-    """Verify a journal using Archive when available, otherwise its digest API."""
+def verify_journal_digest(journal: Any, expected: str, *, archive: Any | None = None) -> bool:
+    """Verify a journal through an archive when supplied, otherwise its digest API."""
     try:
         events = getattr(journal, "events", ())
         markers = [
@@ -124,13 +124,9 @@ def verify_journal_digest(journal: Any, expected: str) -> bool:
                 return False
             journal = copy(journal)
             journal.events = list(events[:marker])
-        archive = _archive_type()
         verifier = getattr(archive, "verify_journals", None)
         if verifier is not None:
-            try:
-                return bool(verifier(journal, expected))
-            except TypeError:
-                return bool(verifier([journal], expected))
+            return bool(verifier())
         return _journal_digest(journal) == expected
     except (OSError, TypeError, ValueError):
         return False
@@ -173,10 +169,3 @@ def _journal_digest(journal: Any) -> str:
         raise TypeError("journal must provide digest")
     return str(digest())
 
-
-def _archive_type() -> Any:
-    try:
-        from loom_evolve.archive import Archive
-    except ImportError:
-        return None
-    return Archive
