@@ -305,7 +305,7 @@ provides-extras = ["dev"]
 
 [[package]]
 name = "loom-runtime"
-version = "0.0.12"
+version = "0.0.13"
 source = { editable = "../loom" }
 dependencies = [
     { name = "ddgs" },

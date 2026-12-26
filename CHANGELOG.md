@@ -8,8 +8,7 @@
   (`sealed_commitment` / `verify_sealed_commitment` / `sanitized_failure`) now delegate to
   `loom.workflow.SealedEval`. `CascadeEvaluator` accepts an optional `boundary`; when attached,
   constitutional candidates are rejected by the runtime before any executor call.
-- Requires a `loom-runtime` release that ships `loom.workflow.governance`
-  (loom PR #3, expected 0.0.13); dependency bump follows that release.
+- Requires `loom-runtime>=0.0.13` (ships `loom.workflow.governance`); dependency floor bumped.
 
 ## 0.0.1 — 2026-12-25
 
