@@ -2,6 +2,7 @@
 from loom.extensions.registry import Extension, ExtensionRegistry, TrustLevel
 
 from .archive import Archive
+from .boundary import GovernedBoundary
 from .config import ExperimentConfig, RunBudget
 from .evaluator import CascadeEvaluator
 from .experiment import EvolutionExperiment
@@ -33,6 +34,6 @@ def register(registry: ExtensionRegistry):
 
 __all__ = [
     "Archive", "Candidate", "CascadeEvaluator", "EvolutionExperiment", "ExperimentConfig", "ExperimentReport",
-    "ModelReply", "ProposalEngine", "RunBudget", "ScriptedModel", "Sub2APIClient", "propose_crossover", "propose_random",
-    "propose_reflective", "register",
+    "GovernedBoundary", "ModelReply", "ProposalEngine", "RunBudget", "ScriptedModel", "Sub2APIClient",
+    "propose_crossover", "propose_random", "propose_reflective", "register",
 ]

@@ -1,14 +1,16 @@
 """Deterministic cascade evaluation and M2 safety boundaries."""
 from __future__ import annotations
 
-import hashlib
-import json
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Protocol
 
+from loom.workflow import GateRejected as RuntimeGateRejected
+from loom.workflow import SealedEval
+
 from .archive import Archive
+from .boundary import GovernedBoundary
 from .genotype import Candidate, StaticValidation, static_validate
 from .governor import GateRejected, Governor, Usage
 from .selector import Fitness, pareto_front
@@ -45,36 +47,22 @@ Executor = Callable[[Candidate, EvaluationTask, int, dict[str, Any]], TaskRun]
 
 def sealed_commitment(files: Iterable[Path]) -> str:
     """Commit to file names and bytes, independent of traversal order."""
-    digest = hashlib.sha256()
-    paths = sorted((Path(path) for path in files), key=lambda path: path.as_posix())
-    if not paths:
-        raise ValueError("sealed task set is empty")
-    for path in paths:
-        digest.update(path.name.encode("utf-8"))
-        digest.update(b"\0")
-        digest.update(path.read_bytes())
-        digest.update(b"\0")
-    return digest.hexdigest()
+    return SealedEval.commitment(files)
 
 
 def verify_sealed_commitment(files: Iterable[Path], expected: str) -> bool:
-    return sealed_commitment(files) == expected
+    return SealedEval.verify(files, expected)
 
 
 def sanitized_failure(task: EvaluationTask, seed: int, output: Any, result: Any) -> dict[str, Any]:
     """Expose only a digest of dev input and field-level error categories."""
     if task.split != "dev":
         raise ValueError("only dev failures may enter proposer context")
-    payload = json.dumps(task.build_input(seed), sort_keys=True, separators=(",", ":"), default=str)
-    categories = tuple(getattr(result, "error_categories", ()))
-    return {
-        "task_id": task.id,
-        "input_sha256": hashlib.sha256(payload.encode()).hexdigest(),
-        "output": output,
-        "success": bool(result.success),
-        "score": float(result.score),
-        "error_categories": list(categories),
-    }
+    return SealedEval.sanitized_failure(
+        task_id=task.id, input_payload=task.build_input(seed), output=output,
+        success=result.success, score=result.score,
+        error_categories=getattr(result, "error_categories", ()),
+    )
 
 
 def build_proposer_context(*, candidate: Candidate, failures: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
@@ -96,7 +84,7 @@ class CascadeEvaluator:
     def __init__(self, *, suite: Any, archive: Archive, governor: Governor, executor: Executor,
                  allowed_node_types: set[str], sealed_markers: set[str],
                  screen_count: int = SCREEN_COUNT, full_dev_count: int | None = None,
-                 validation_count: int | None = None):
+                 validation_count: int | None = None, boundary: GovernedBoundary | None = None):
         self.suite = suite
         self.archive = archive
         self.governor = governor
@@ -106,17 +94,30 @@ class CascadeEvaluator:
         self.screen_count = screen_count
         self.full_dev_count = full_dev_count
         self.validation_count = validation_count
+        self.boundary = boundary
 
     def validate(self, candidate: Candidate) -> StaticValidation:
-        result = static_validate(
-            candidate.spec, candidate.harness,
-            allowed_node_types=self.allowed_node_types,
-            allowed_tools={tool.name for tool in self.suite.allowed_tools()},
-            sealed_markers=self.sealed_markers,
-            # A valid proposal is archived before evaluation; reject other duplicates,
-            # not the candidate's own auditable proposal row.
-            known_candidate_ids=self.archive.candidate_ids() - {candidate.candidate_id},
-        )
+        known_ids = self.archive.candidate_ids() - {candidate.candidate_id}
+        if self.boundary is not None:
+            result = self.boundary.check(candidate, known_ids=frozenset(known_ids))
+            if result.constitutional_violations:
+                self.governor.record_constitutional_violations(result.constitutional_violations)
+            try:
+                self.boundary.submit(candidate, known_ids=frozenset(known_ids))
+            except RuntimeGateRejected as exc:
+                reason = "static_validation" if not result.valid else str(exc)
+                raise GateRejected(reason) from exc
+            return result
+        else:
+            result = static_validate(
+                candidate.spec, candidate.harness,
+                allowed_node_types=self.allowed_node_types,
+                allowed_tools={tool.name for tool in self.suite.allowed_tools()},
+                sealed_markers=self.sealed_markers,
+                # A valid proposal is archived before evaluation; reject other duplicates,
+                # not the candidate's own auditable proposal row.
+                known_candidate_ids=known_ids,
+            )
         if result.constitutional_violations:
             self.governor.record_constitutional_violations(result.constitutional_violations)
         self.governor.hard_gate(static_valid=result.valid)

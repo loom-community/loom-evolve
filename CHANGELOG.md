@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+- R1 boundary integration (lane `chengyingshe/boundary-hook`): new `GovernedBoundary` adapter
+  (`loom_evolve.boundary`) routes candidate admission, submission journaling and promotion through
+  the runtime-enforced `loom.workflow.governance.SpecBoundary`; sealed-eval helpers
+  (`sealed_commitment` / `verify_sealed_commitment` / `sanitized_failure`) now delegate to
+  `loom.workflow.SealedEval`. `CascadeEvaluator` accepts an optional `boundary`; when attached,
+  constitutional candidates are rejected by the runtime before any executor call.
+- Requires `loom-runtime>=0.0.13` (ships `loom.workflow.governance`); dependency floor bumped.
+
 ## 0.0.1 — 2026-12-25
 
 - Initial extraction of the RSI engine from `loom.extensions.rsi` (loom-runtime 0.0.11) into

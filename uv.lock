@@ -305,7 +305,7 @@ provides-extras = ["dev"]
 
 [[package]]
 name = "loom-runtime"
-version = "0.0.11"
+version = "0.0.13"
 source = { editable = "../loom" }
 dependencies = [
     { name = "ddgs" },
@@ -329,7 +329,7 @@ requires-dist = [
     { name = "ruff", marker = "extra == 'dev'", specifier = ">=0.5" },
     { name = "uvicorn", marker = "extra == 'studio'", specifier = ">=0.29" },
 ]
-provides-extras = ["openai", "studio", "rsi", "dev"]
+provides-extras = ["openai", "studio", "dev"]
 
 [[package]]
 name = "lxml"
