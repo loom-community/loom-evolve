@@ -49,7 +49,7 @@ All three produce the same constrained patch representation and pass the same va
 The zero-key example exercises the proposal and evaluation path with deterministic fixtures:
 
 ```bash
-export PYTHONPATH=/path/to/loom-rsi/src
+export PYTHONPATH=/path/to/loom-evolve/src
 python examples/rsi_spec_evolution.py
 ```
 
@@ -160,7 +160,7 @@ scaffold 提供三种提议模式：
 零 key 示例使用确定性 fixture 走通提议和评估路径：
 
 ```bash
-export PYTHONPATH=/path/to/loom-rsi/src
+export PYTHONPATH=/path/to/loom-evolve/src
 python examples/rsi_spec_evolution.py
 ```
 
