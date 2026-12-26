@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- R2: budget-matched baseline arms (`baselines.py`): placebo / best-of-N / majority-vote /
+  IID random / single-step, sharing the evolution accounting and boundary-submission path;
+  `compare_arms` equal-cost comparison via `paired_bootstrap`. Pre-registration protocol draft
+  in `docs/protocols/r2-baselines-preregistration.md` (no real-model run yet).
+- R3: task-discrimination curation (`curation.py`): Easy/Optimizable/Impossible/Flaky
+  classification with orthogonal flaky criteria; never relaxes `calibration_gates`.
+- R4: GEPA-compatible adapter (`gepa_adapter.py`): `evaluate` + `make_reflective_dataset`
+  with sanitized dev-only reflective data; duck-typed, no hard gepa dependency.
+- Public exports added for all three modules; 43 new deterministic tests (175 total).
 - R1 boundary integration (lane `chengyingshe/boundary-hook`): new `GovernedBoundary` adapter
   (`loom_evolve.boundary`) routes candidate admission, submission journaling and promotion through
   the runtime-enforced `loom.workflow.governance.SpecBoundary`; sealed-eval helpers

@@ -26,21 +26,32 @@
   `tests/test_boundary.py` 11 项确定性测试通过（含预算先预留、policy deny、具名人工晋升、篡改检测）。
   依赖下限已提升至 `loom-runtime>=0.0.13`。
 
-### R2（高）方法学补强——让阴性结果可辩护
+### R2（高）方法学补强——让阴性结果可辩护 —— 基线已实现（真实实验待跑）
 - 加**安慰剂循环臂**（子代=父代拷贝）、**预算匹配 retry/best-of-N/majority-vote 基线**、**IID 随机采样臂**、
   教科书单步修改臂。借鉴 2026 审计文献（arXiv 2610.02812 / 2602.16805）。
 - 先排查 harness 缺陷（输出 token 上限空转、pytest 缓存泄漏隐藏测试名）再下"进化无效"结论。
 - 判据：预注册成功判据 + 配对 bootstrap CI（已有 `experiment_stats.paired_bootstrap`）+ task-cluster 敏感性。
 - 背景：本仓 M4 的 retry_vote 已追平 best-seed 基线（18/30），与外部"简单基线追平进化"一致。
+- 进展（2026-12-26）：`baselines.py` 五臂（placebo/best-of-N/majority-vote/IID/单步）+ `compare_arms`
+  等成本对照；全部走共享记账与 boundary 提交路径，arm 标签隔离重复评估。10 项确定性测试。
+  预注册协议草案 `docs/protocols/r2-baselines-preregistration.md`（DRAFT，未跑真实实验；
+  task-cluster 敏感性列为 runner 必做项，尚未实现）。
 
-### R3（高）任务区分度治理（修 R2 校准失败）
+### R3（高）任务区分度治理（修 R2 校准失败）—— 分类器已实现（阈值待真实数据复核）
 - 借鉴 GEPA-Curator：把任务分 Easy/Optimizable/Impossible/Flaky，剔除 Impossible/Flaky。
 - 本仓 R2 反复失败于 extraction>80%（太易）、code_repair<20%（太难）。判据：best-seed 35–60%、
   各类 20–80%、种子 spread≥0.05（`calibration.calibration_gates`）。
+- 进展（2026-12-26）：`curation.py`（classify_tasks/curate_tasks/curated_calibration），
+  Flaky>Easy>Impossible>Optimizable 优先级，flip-rate 与组内分数方差双判据；不弱化既有 gates。
+  21 项确定性测试；协议 `docs/protocols/r3-task-curation.md`（阈值为先验，需真实评估矩阵复核）。
 
-### R4（中）adapter 生态对齐
+### R4（中）adapter 生态对齐 —— 协议兼容实现已落地（端到端待验证）
 - 提供 GEPAAdapter 兼容接口（`evaluate` + `make_reflective_dataset`），数据源=loom journal/trace。
   日后可换用/对接 gepa、OpenEvolve 而不重写。判据：能用外部 gepa 驱动本仓候选评估。
+- 进展（2026-12-26）：`gepa_adapter.py`（LoomEvolveGEPAAdapter，duck-typed 无硬依赖），
+  反思数据仅六字段白名单、dev-only、boundary 提交前置。12 项确定性测试；真实 gepa 导入级 smoke
+  属性兼容（其 EvaluationBatch 多 num_metric_calls 字段）；`gepa.optimize` 端到端与
+  dict↔Candidate shim 待验证，见 `docs/protocols/r4-gepa-adapter.md`。
 
 ### R5（中）选择策略改进（带匹配消融）
 - 借鉴 HGM CMP（clade metaproductivity，用后代统计估自改潜力）与 quality-diversity archive。
