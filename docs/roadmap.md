@@ -17,9 +17,14 @@
 
 ## 2. 优先级 backlog
 
-### R1（高）治理边界 hook 集成
+### R1（高）治理边界 hook 集成 —— 已实现（lane `chengyingshe/boundary-hook`，待框架发布）
 - 把引擎内 governor/archive/ledger 的*强制*部分迁到 loom `workflow.governance`（SpecBoundary/SealedEval），
   引擎只经 hook 提交候选。对应 ADR §5.2。判据：绕过 hook 的候选被运行时拒绝；hook 有确定性测试。
+- 进展（2026-12-26）：`loom_evolve.boundary.GovernedBoundary` 适配 `SpecBoundary`（check/submit/promote，
+  boundary journal 落盘 `boundary.journal.jsonl`）；`CascadeEvaluator(boundary=...)` 时静态校验与提交
+  全部走运行时 hook，违规候选在 executor 调用前被拒绝；密封助手委托 `SealedEval`。
+  `tests/test_boundary.py` 11 项确定性测试通过（含预算先预留、policy deny、具名人工晋升、篡改检测）。
+  阻塞项：依赖 loom PR #3 合并并发布含 `workflow.governance` 的 loom-runtime（预计 0.0.13）后方可合并本 lane。
 
 ### R2（高）方法学补强——让阴性结果可辩护
 - 加**安慰剂循环臂**（子代=父代拷贝）、**预算匹配 retry/best-of-N/majority-vote 基线**、**IID 随机采样臂**、
