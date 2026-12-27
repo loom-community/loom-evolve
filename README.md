@@ -1,5 +1,7 @@
 # loom-evolve
 
+[English](README.md) | [简体中文](README.zh-CN.md)
+
 Governed scaffold evolution engine for [LOOM](https://github.com/loom-community/loom) — the
 recursive self-improvement (RSI) experiment harness, extracted into an independent optimizer
 library.
@@ -8,6 +10,9 @@ library.
 experiments (M4 / R2) produced *negative* results, preserved honestly in `evidence/`. This
 package is maintained separately from the framework so it can iterate, be compared against
 mainstream approaches, and absorb their strengths without dragging the stable runtime.
+
+The package version is `0.0.1`; it is not published on PyPI and is installed from source.
+It requires `loom-runtime>=0.0.13`, the release that ships `loom.workflow.governance`.
 
 ## Architecture: mechanism / engine / decision
 
@@ -22,11 +27,22 @@ is **non-evolvable** and enforced by the runtime. Promotion always requires a na
 approver; nothing auto-promotes or auto-deploys. See the architecture decision record in the
 framework repo: `docs/design/loom-rsi-three-layer-split-20261225.md`.
 
+`loom_evolve.boundary.GovernedBoundary` is the adapter that connects the engine to that
+mechanism: candidate admission, submission journaling, and promotion all pass through
+`loom.workflow.governance.SpecBoundary`, and sealed-eval helpers delegate to
+`loom.workflow.SealedEval`. When a boundary is attached to `CascadeEvaluator`, constitutional
+candidates are rejected by the runtime before any executor call.
+
 ## Install (local development)
 
 ```bash
+git clone https://github.com/loom-community/loom-evolve.git
+cd loom-evolve
 uv sync --extra dev          # installs loom-runtime editable from ../loom via [tool.uv.sources]
 ```
+
+`[tool.uv.sources]` expects a sibling `../loom` checkout for framework development. Published
+installs resolve `loom-runtime` from PyPI instead.
 
 ## Quickstart (zero-key, deterministic)
 
@@ -38,6 +54,20 @@ Runs all three proposal modes (reflective / random / crossover) through the real
 `ScriptedModel`; no API key required. With `LOOM_MODEL_API_KEY` / `OPENAI_API_KEY` (optional
 `LOOM_MODEL_BASE_URL` / `LOOM_MODEL`) it uses a real model; `LOOM_REAL_MODEL=1` forces real mode.
 Credentials never enter specs, state, journals, code, or logs.
+
+## CLI
+
+Run configuration is still a programmatic API; the CLI covers inspection and the human
+promotion decision:
+
+```bash
+uv run --no-sync python -m loom_evolve report EXPERIMENT_DIR
+uv run --no-sync python -m loom_evolve replay EXPERIMENT_DIR CANDIDATE_ID TASK_ID
+uv run --no-sync python -m loom_evolve promote EXPERIMENT_DIR CANDIDATE_ID --by "named-human"
+```
+
+`promote` records an approval only — it never deploys. `run --config` is a skeleton that exits
+with an explicit message; construct `EvolutionExperiment` in code instead.
 
 ## Tests
 
@@ -52,11 +82,25 @@ Sandbox (code-repair) tests are Linux-only and skip on hosts without unprivilege
 
 - `src/loom_evolve/` — engine (genotype, proposer, governor, evaluator, selector, archive, ledger, …)
 - `src/loom_evolve/suites/` — deterministic task suites + isolated code-repair sandbox
+- `src/loom_evolve/boundary.py` — adapter to the runtime-enforced self-modification boundary
+- `src/loom_evolve/baselines.py`, `curation.py`, `gepa_adapter.py`, `selection_ablation.py`, `integrity.py` — budget-matched baselines, task curation, GEPA-compatible adapter, selection ablation, evaluation-integrity primitives
 - `examples/` — executable zero-key specification
 - `tests/` — contract tests (semantic end-states, not implementation snapshots)
 - `scripts/` — pre-registered real-model experiment runners (M4 / R2)
 - `evidence/` — preserved negative-result artifacts (move ≠ delete)
 - `docs/` — reference + improvement roadmap vs mainstream approaches
+
+## Documentation and ecosystem
+
+- [Bilingual tutorial site](https://loom-community.github.io/docs/) — the RSI and loom-evolve
+  guide is under *Extensions*; the Chinese version is under
+  [中文文档](https://loom-community.github.io/docs/zh/).
+- [`loom`](https://github.com/loom-community/loom) — the runtime that enforces governance
+  (`pip install loom-runtime`).
+- [`loom-agent`](https://github.com/loom-community/loom-agent) — the decision layer: opt-in,
+  user data, promotion UX.
+- [`loom-code`](https://github.com/loom-community/loom-code) — the governed Rust coding agent.
+- [CHANGELOG.md](CHANGELOG.md) — release notes and the current unreleased research modules.
 
 ## License
 
