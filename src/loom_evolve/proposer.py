@@ -11,6 +11,7 @@ from datetime import UTC, datetime
 from typing import Any, Protocol
 
 from .archive import Archive
+from .edit_declaration import EditDeclaration, parse_edit_declarations, validate_edit_declarations
 from .evaluator import build_proposer_context
 from .genotype import Candidate, PatchOp, SetPrompt, apply_patch, parse_patch, static_validate
 from .governor import Governor
@@ -27,6 +28,7 @@ class Proposal:
     operations: tuple[PatchOp, ...]
     proposer: str
     rationale: str
+    edit_declarations: tuple[EditDeclaration, ...] = ()
     rejected: tuple[str, ...] = ()
     created_at: str = field(default_factory=lambda: datetime.now(UTC).isoformat())
     tokens: int = 0
@@ -86,23 +88,25 @@ def _model_response(model: Any, context: dict[str, Any]) -> tuple[Any, int, floa
     return response, int(tokens), float(cost)
 
 
-def _operations(response: Any) -> tuple[list[dict[str, Any]], str]:
+def _operations(response: Any) -> tuple[list[dict[str, Any]], str, tuple[EditDeclaration, ...]]:
     if isinstance(response, str):
         response = json.loads(response)
     if isinstance(response, list):
-        return response, "scripted patch"
+        return response, "scripted patch", ()
     if not isinstance(response, dict):
         raise ValueError("proposal must be an object or operation list")
-    return list(response.get("operations", response.get("patch", []))), str(response.get("rationale", ""))
+    declarations = parse_edit_declarations(response.get("edit_declarations", []))
+    return list(response.get("operations", response.get("patch", []))), str(response.get("rationale", "")), declarations
 
 
 def propose_reflective(parent: Candidate, failures: Sequence[dict[str, Any]], *, model: Any,
                        generation: int = 0, proposer_name: str = "scripted-model") -> Proposal:
     context = build_proposer_context(candidate=parent, failures=failures)
     response, tokens, cost = _model_response(model, context)
-    raw, rationale = _operations(response)
+    raw, rationale, declarations = _operations(response)
     return _apply_operations(parent, raw, rationale=rationale, proposer=proposer_name,
-                             generation=generation, tokens=tokens, cost=cost)
+                             generation=generation, tokens=tokens, cost=cost,
+                             edit_declarations=declarations)
 
 
 def propose_random(parent: Candidate, *, seed: int, generation: int = 0) -> Proposal:
@@ -140,7 +144,8 @@ def propose_crossover(left: Candidate, right: Candidate, *, seed: int, generatio
 
 def _apply_operations(parent: Candidate, raw: list[dict[str, Any]], *, rationale: str,
                       proposer: str, generation: int, parent_ids: tuple[str, ...] = (),
-                      tokens: int = 0, cost: float = 0.0) -> Proposal:
+                      tokens: int = 0, cost: float = 0.0,
+                      edit_declarations: tuple[EditDeclaration, ...] = ()) -> Proposal:
     parent_ids = parent_ids or (parent.candidate_id,)
     rejected: list[str] = []
     accepted: list[PatchOp] = []
@@ -158,8 +163,10 @@ def _apply_operations(parent: Candidate, raw: list[dict[str, Any]], *, rationale
     candidate = None
     if accepted:
         candidate = Candidate(current_spec, current_harness, parent_ids=parent_ids, patch=tuple(accepted),
-                             rationale=rationale, proposer=proposer, generation=generation)
-    return Proposal(candidate, parent_ids, tuple(accepted), proposer, rationale, tuple(rejected),
+                             rationale=rationale, proposer=proposer, generation=generation,
+                             edit_declarations=edit_declarations)
+    return Proposal(candidate, parent_ids, tuple(accepted), proposer, rationale, edit_declarations,
+                    tuple(rejected),
                     tokens=tokens, cost=cost)
 
 
@@ -183,6 +190,9 @@ class ProposalEngine:
         reasons = list(proposal.rejected)
         candidate = proposal.candidate
         if candidate is not None:
+            reasons.extend(validate_edit_declarations(
+                proposal.edit_declarations, proposal.operations
+            ).errors)
             validation = static_validate(
                 candidate.spec, candidate.harness, allowed_node_types=self.allowed_node_types,
                 allowed_tools=self.allowed_tools, sealed_markers=self.sealed_markers,

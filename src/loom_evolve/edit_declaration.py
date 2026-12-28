@@ -37,6 +37,32 @@ class DeclarationValidation:
     errors: tuple[str, ...] = ()
 
 
+def parse_edit_declarations(value: object) -> tuple[EditDeclaration, ...]:
+    if value in (None, []):
+        return ()
+    if not isinstance(value, list):
+        raise ValueError("edit_declarations must be a list")
+    fields = {
+        "edit_id", "component", "hypothesis", "targets_mode", "predicted_affected",
+        "retroactive_check", "regression_risk", "files",
+    }
+    declarations = []
+    for item in value:
+        if not isinstance(item, dict) or set(item) - fields:
+            raise ValueError("each edit declaration must be an object with known fields")
+        declarations.append(EditDeclaration(
+            edit_id=str(item.get("edit_id", "")),
+            component=str(item.get("component", "")),
+            hypothesis=str(item.get("hypothesis", "")),
+            targets_mode=str(item.get("targets_mode", "")),
+            predicted_affected=tuple(str(x) for x in item.get("predicted_affected", ())),
+            retroactive_check=str(item.get("retroactive_check", "")),
+            regression_risk=str(item.get("regression_risk", "")),
+            files=tuple(str(x) for x in item.get("files", ())),
+        ))
+    return tuple(declarations)
+
+
 def validate_edit_declarations(
     declarations: Iterable[EditDeclaration],
     patch: Iterable[PatchOp],

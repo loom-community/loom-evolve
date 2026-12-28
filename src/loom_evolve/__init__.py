@@ -15,7 +15,12 @@ from .baselines import (
 from .boundary import GovernedBoundary
 from .config import ExperimentConfig, RunBudget
 from .curation import CurationThresholds, classify_tasks, curate_tasks, curated_calibration
-from .edit_declaration import DeclarationValidation, EditDeclaration, validate_edit_declarations
+from .edit_declaration import (
+    DeclarationValidation,
+    EditDeclaration,
+    parse_edit_declarations,
+    validate_edit_declarations,
+)
 from .evaluator import CascadeEvaluator
 from .experiment import EvolutionExperiment
 from .genotype import Candidate
@@ -86,6 +91,7 @@ __all__ = [
     "curated_calibration",
     "evaluate_arm",
     "manifest_commitment",
+    "parse_edit_declarations",
     "probe_candidate_context",
     "propose_crossover",
     "propose_random",

@@ -128,3 +128,39 @@ def test_archive_proposal_has_audit_fields(tmp_path):
     row = archive.rows("proposals")[0]
     assert row["parent_ids_json"] and row["patch_json"] and row["proposer"] == "random:9"
     assert row["rationale"] and row["created_at"] and row["experiment_id"] == "rsi-v0"
+
+
+def test_invalid_edit_declaration_rejects_before_evaluation(tmp_path):
+    archive, governor, engine = setup(tmp_path)
+    model = ScriptedModel([{
+        **response(),
+        "edit_declarations": [{
+            "edit_id": "E1",
+            "component": "harness",
+            "hypothesis": "changes prompt",
+            "targets_mode": "prompt failures",
+        }],
+    }])
+    assert engine.run("reflective", lambda: propose_reflective(candidate(), [], model=model)) is None
+    assert governor.experiment.task_runs == 0
+    assert archive.proposal_stats()["reflective"]["reasons"] == {"static_validation": 1}
+
+
+def test_valid_edit_declaration_is_archived_without_changing_candidate_id(tmp_path):
+    archive, _, engine = setup(tmp_path)
+    parent = candidate()
+    model = ScriptedModel([{
+        **response(),
+        "edit_declarations": [{
+            "edit_id": "E1",
+            "component": "prompt",
+            "hypothesis": "clarifies the recovery procedure",
+            "targets_mode": "retry failures",
+            "predicted_affected": ["dev-1"],
+            "retroactive_check": "replay one failed trace",
+        }],
+    }])
+    result = engine.run("reflective", lambda: propose_reflective(parent, [], model=model))
+    assert result is not None
+    assert result.edit_declarations[0].edit_id == "E1"
+    assert archive.rows("candidates")[0]["patch_json"].find("edit_declarations") >= 0

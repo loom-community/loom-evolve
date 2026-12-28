@@ -112,6 +112,8 @@ class Archive:
                          *, proposal_mode: str | None = None, rejection_reason: str | None = None,
                          proposal_tokens: int | None = None, proposal_cost: float | None = None) -> None:
         patch = [op.model_dump(mode="json") for op in candidate.patch]
+        if candidate.edit_declarations:
+            patch.append({"edit_declarations": [item.__dict__ for item in candidate.edit_declarations]})
         with self.connect() as connection:
             connection.execute(
                 """INSERT INTO candidates(id,experiment_id,parent_ids_json,patch_json,rationale,proposer,
