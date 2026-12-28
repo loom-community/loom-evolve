@@ -14,7 +14,7 @@
   arms and fixed-pool/seed/budget fingerprints.
 - R6: evaluation integrity primitives (`integrity.py`) for manifest commitments, journal digests,
   path containment, and proposer-context contamination categories.
-- Public exports added for all three modules; 43 new deterministic tests (175 total).
+- Public exports added for all three modules; 43 new deterministic tests (183 total).
 - R2 real-model calibration attempt on 2026-12-26 was interrupted by the local Docker checker
   image pull blocking on `python:3.12-slim`; no model conclusion was recorded.
 - R1 boundary integration (lane `chengyingshe/boundary-hook`): new `GovernedBoundary` adapter
