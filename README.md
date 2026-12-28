@@ -12,7 +12,8 @@ package is maintained separately from the framework so it can iterate, be compar
 mainstream approaches, and absorb their strengths without dragging the stable runtime.
 
 The package version is `0.0.1`; it is not published on PyPI and is installed from source.
-It requires `loom-runtime>=0.0.13`, the release that ships `loom.workflow.governance`.
+It requires Python 3.11+ and `loom-runtime>=0.0.13,<0.1` — the release line that ships
+`loom.workflow.governance` — plus `httpx>=0.27` and `pydantic>=2.5`.
 
 ## Architecture: mechanism / engine / decision
 
@@ -66,7 +67,8 @@ uv run --no-sync python -m loom_evolve replay EXPERIMENT_DIR CANDIDATE_ID TASK_I
 uv run --no-sync python -m loom_evolve promote EXPERIMENT_DIR CANDIDATE_ID --by "named-human"
 ```
 
-`promote` records an approval only — it never deploys. `run --config` is a skeleton that exits
+The installed package also exposes the same CLI as `loom-evolve`. `promote` accepts an optional
+`--note` and records an approval only — it never deploys. `run --config` is a skeleton that exits
 with an explicit message; construct `EvolutionExperiment` in code instead.
 
 ## Tests
@@ -77,6 +79,7 @@ uv run --no-sync ruff check .
 ```
 
 Sandbox (code-repair) tests are Linux-only and skip on hosts without unprivileged user namespaces.
+On macOS with the sibling `../loom` checkout, the current suite reports `183 passed, 3 skipped`.
 
 ## Layout
 
@@ -86,9 +89,12 @@ Sandbox (code-repair) tests are Linux-only and skip on hosts without unprivilege
 - `src/loom_evolve/baselines.py`, `curation.py`, `gepa_adapter.py`, `selection_ablation.py`, `integrity.py` — budget-matched baselines, task curation, GEPA-compatible adapter, selection ablation, evaluation-integrity primitives
 - `examples/` — executable zero-key specification
 - `tests/` — contract tests (semantic end-states, not implementation snapshots)
-- `scripts/` — pre-registered real-model experiment runners (M4 / R2)
-- `evidence/` — preserved negative-result artifacts (move ≠ delete)
-- `docs/` — reference + improvement roadmap vs mainstream approaches
+- `scripts/` — pre-registered real-model experiment runners (M4, R2 including the full/probe
+  variants, R3, R4), the Claude Code baseline runner, and the checker/verifier helpers
+- `evidence/` — preserved negative-result artifacts (move ≠ delete), including
+  `claude-code-baseline/` and the `rsi-*` runs
+- `docs/` — [RSI reference](docs/rsi.md), [improvement roadmap](docs/roadmap.md) vs mainstream
+  approaches, and pre-registration protocols under `docs/protocols/` (R2–R6)
 
 ## Documentation and ecosystem
 

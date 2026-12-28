@@ -9,8 +9,9 @@
 如实保存在 `evidence/`。本包与框架分仓维护，以便独立迭代、对标主流方案、吸收其优点，
 而不拖累稳定运行时。
 
-包版本为 `0.0.1`，尚未发布到 PyPI，只能从源码安装；依赖 `loom-runtime>=0.0.13`
-（该版本提供 `loom.workflow.governance`）。
+包版本为 `0.0.1`，尚未发布到 PyPI，只能从源码安装；需要 Python 3.11+ 与
+`loom-runtime>=0.0.13,<0.1`（该版本线提供 `loom.workflow.governance`），另依赖
+`httpx>=0.27` 与 `pydantic>=2.5`。
 
 ## 架构：机制 / 引擎 / 决策
 
@@ -60,8 +61,8 @@ uv run --no-sync python -m loom_evolve replay EXPERIMENT_DIR CANDIDATE_ID TASK_I
 uv run --no-sync python -m loom_evolve promote EXPERIMENT_DIR CANDIDATE_ID --by "具名审批人"
 ```
 
-`promote` 只记录审批，绝不部署；`run --config` 是骨架，会显式报错退出，请在代码中构造
-`EvolutionExperiment`。
+安装后也可以直接用 `loom-evolve` 命令，参数相同。`promote` 支持可选的 `--note`，只记录审批，
+绝不部署；`run --config` 是骨架，会显式报错退出，请在代码中构造 `EvolutionExperiment`。
 
 ## 测试
 
@@ -71,6 +72,7 @@ uv run --no-sync ruff check .
 ```
 
 沙箱（code-repair）测试为 Linux-only，在无 unprivileged user namespaces 的主机上自动 skip。
+在 macOS 上配合同级 `../loom` 检出，当前测试结果为 `183 passed, 3 skipped`。
 
 ## 目录
 
@@ -80,9 +82,11 @@ uv run --no-sync ruff check .
 - `src/loom_evolve/baselines.py`、`curation.py`、`gepa_adapter.py`、`selection_ablation.py`、`integrity.py` — 等预算基线、任务分档、GEPA 兼容适配、选择消融、评测完整性原语
 - `examples/` — 可执行零 key 规格
 - `tests/` — 契约测试（断言语义终值，非实现快照）
-- `scripts/` — 预注册真实模型实验 runner（M4 / R2）
-- `evidence/` — 保留的阴性证据（移出核心≠删除）
-- `docs/` — 参考 + 对标主流的改进路线
+- `scripts/` — 预注册真实模型实验 runner（M4、R2 含 full/probe 变体、R3、R4）、Claude Code
+  基线 runner，以及 checker/verify 辅助脚本
+- `evidence/` — 保留的阴性证据（移出核心≠删除），含 `claude-code-baseline/` 与各 `rsi-*` 运行
+- `docs/` — [RSI 参考](docs/rsi.md)、对标主流的[改进路线](docs/roadmap.md)，以及
+  `docs/protocols/` 下的预注册协议（R2–R6）
 
 ## 文档与生态
 
