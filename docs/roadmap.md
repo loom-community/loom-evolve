@@ -66,7 +66,10 @@
 - 进展（2026-12-26）：`integrity.py` 提供稳定 manifest/commitment、文件完整性校验、journal digest
   校验、路径逃逸拒绝与 proposer context 污染探针；8 项针对性测试通过。尚未自动插入 evaluator 主路径。
 
-### R7（中）遗忘/修剪机制
+### R7（中）正则化选择与遗忘/修剪机制
+- 借鉴 nanoRSI/RRSI 的历史最佳门槛、噪声带、收益对应成本上限和结构新颖性。
+- `regularized_selector.py` 已提供纯选择判定，不执行 `SpecBoundary.promote`，避免实验策略取得运行时权限。
+- 下一步把选择器接入 `EvolutionExperiment` 的显式配置，并与现有 Pareto selector 做预算匹配消融。
 - 持续自改进必须带遗忘（Claude Code 规则只增不减→膨胀 1200% 教训）。判据：规则/记忆有条目上限、
   过期与淘汰，且修剪不破坏宪法层。
 
