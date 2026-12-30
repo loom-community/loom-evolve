@@ -54,9 +54,12 @@ class Governor:
             for key in Usage.__dataclass_fields__
         })
 
-    def _reserved_usage(self, candidate_id: str | None = None) -> Usage:
+    def _reserved_usage(self, candidate_id: str | None = None,
+                        *, exclude_reservation_id: str | None = None) -> Usage:
         total = Usage()
-        for owner, usage in self.reservations.values():
+        for reservation_id, (owner, usage) in self.reservations.items():
+            if reservation_id == exclude_reservation_id:
+                continue
             if candidate_id is None or owner == candidate_id:
                 total = self._add(total, usage)
         return total
@@ -81,6 +84,39 @@ class Governor:
             raise GateRejected(self.stopped_reason)
         if (self.config.budget_cost_cap is not None
                 and self.experiment.cost + experiment_reserved.cost + projected.cost
+                > self.config.budget_cost_cap):
+            self.stopped_reason = "experiment_cost_budget"
+            raise GateRejected(self.stopped_reason)
+
+    def _check_settlement_caps(self, reservation_id: str, candidate_id: str,
+                               usage: Usage) -> None:
+        """Validate settled usage before replacing its reservation.
+
+        The reservation being settled is excluded from pending usage so the
+        actual usage replaces its projection instead of being counted twice.
+        Other pending reservations remain part of the fail-closed cap check.
+        """
+        experiment_reserved = self._reserved_usage(exclude_reservation_id=reservation_id)
+        candidate_reserved = self._reserved_usage(
+            candidate_id, exclude_reservation_id=reservation_id
+        )
+        if (self.config.model_call_cap is not None
+                and self.experiment.model_calls + experiment_reserved.model_calls + usage.model_calls
+                > self.config.model_call_cap):
+            self.stopped_reason = "experiment_model_call_budget"
+            raise GateRejected(self.stopped_reason)
+        candidate = self.candidates.get(candidate_id, Usage())
+        if (self.config.candidate_task_run_cap is not None
+                and candidate.task_runs + candidate_reserved.task_runs + usage.task_runs
+                > self.config.candidate_task_run_cap):
+            raise GateRejected("candidate_task_run_budget")
+        if (self.config.task_run_cap is not None
+                and self.experiment.task_runs + experiment_reserved.task_runs + usage.task_runs
+                > self.config.task_run_cap):
+            self.stopped_reason = "experiment_task_run_budget"
+            raise GateRejected(self.stopped_reason)
+        if (self.config.budget_cost_cap is not None
+                and self.experiment.cost + experiment_reserved.cost + usage.cost
                 > self.config.budget_cost_cap):
             self.stopped_reason = "experiment_cost_budget"
             raise GateRejected(self.stopped_reason)
@@ -117,13 +153,15 @@ class Governor:
             if self.settlement_status.get(reservation_id) == status:
                 return previous
             raise GateRejected("run_already_settled")
-        reservation = self.reservations.pop(reservation_id, None)
+        reservation = self.reservations.get(reservation_id)
         if reservation is None:
             raise GateRejected("unknown_run_reservation")
         candidate_id, _projected = reservation
         settled = Usage(**{
             key: getattr(usage, key) for key in Usage.__dataclass_fields__
         })
+        self._check_settlement_caps(reservation_id, candidate_id, settled)
+        self.reservations.pop(reservation_id)
         self._commit_run(candidate_id, settled)
         self.settlements[reservation_id] = settled
         self.settlement_status[reservation_id] = status

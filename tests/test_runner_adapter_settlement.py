@@ -214,3 +214,51 @@ def test_over_budget_settlement_commits_once_and_fails_closed(tmp_path):
     assert governor.experiment.steps == 21
     assert not governor.reservations
     assert governor.settle_run("run-1", Usage(task_runs=1), status="completed").steps == 21
+
+
+@pytest.mark.parametrize(
+    ("cap_kwargs", "usage", "reason"),
+    [
+        ({"budget_cost_cap": 1.0}, Usage(cost=1.01), "experiment_cost_budget"),
+        ({"task_run_cap": 1}, Usage(task_runs=2), "experiment_task_run_budget"),
+        ({"model_call_cap": 1}, Usage(model_calls=2), "experiment_model_call_budget"),
+        ({"candidate_task_run_cap": 1}, Usage(task_runs=2), "candidate_task_run_budget"),
+    ],
+)
+def test_settlement_global_cap_failure_is_before_commit_and_fail_closed(
+    tmp_path, cap_kwargs, usage, reason
+):
+    governor = make_governor(tmp_path, **cap_kwargs)
+    governor.reserve_run("candidate", Usage(), reservation_id="run-1")
+
+    with pytest.raises(GateRejected, match=reason):
+        governor.settle_run("run-1", usage)
+
+    assert governor.experiment == Usage()
+    assert governor.candidates == {}
+    assert governor.reservations["run-1"] == ("candidate", Usage())
+    assert "run-1" not in governor.settlements
+
+
+@pytest.mark.parametrize(
+    ("cap_kwargs", "usage"),
+    [
+        ({"budget_cost_cap": 1.0}, Usage(cost=1.0)),
+        ({"task_run_cap": 1}, Usage(task_runs=1)),
+        ({"model_call_cap": 1}, Usage(model_calls=1)),
+        ({"candidate_task_run_cap": 1}, Usage(task_runs=1)),
+    ],
+)
+def test_settlement_global_cap_boundary_is_committed_once(tmp_path, cap_kwargs, usage):
+    governor = make_governor(tmp_path, **cap_kwargs)
+    governor.reserve_run("candidate", usage, reservation_id="run-1")
+
+    assert governor.settle_run("run-1", usage) == usage
+    assert governor.experiment == usage
+    assert governor.candidates["candidate"] == usage
+    assert not governor.reservations
+
+    assert governor.settle_run("run-1", Usage(task_runs=99, model_calls=99, cost=99),
+                               status="completed") == usage
+    assert governor.experiment == usage
+    assert governor.candidates["candidate"] == usage
