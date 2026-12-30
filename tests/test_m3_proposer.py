@@ -146,6 +146,30 @@ def test_invalid_edit_declaration_rejects_before_evaluation(tmp_path):
     assert archive.proposal_stats()["reflective"]["reasons"] == {"static_validation": 1}
 
 
+@pytest.mark.parametrize("declarations", [
+    None,
+    "scalar",
+    [{
+        "edit_id": "E1",
+        "component": "prompt",
+        "hypothesis": 1,
+        "targets_mode": "retry failures",
+    }],
+])
+def test_malformed_edit_declaration_is_rejected_and_archived(tmp_path, declarations):
+    archive, governor, engine = setup(tmp_path)
+    model = ScriptedModel([{
+        **response(),
+        "edit_declarations": declarations,
+    }])
+    assert engine.run("reflective", lambda: propose_reflective(candidate(), [], model=model)) is None
+    assert governor.experiment.task_runs == 0
+    row = archive.rows("proposals")[0]
+    payload = json.loads(row["patch_json"])[-1]["edit_declarations"]
+    assert payload == declarations
+    assert archive.proposal_stats()["reflective"]["reasons"] == {"static_validation": 1}
+
+
 def test_valid_edit_declaration_is_archived_without_changing_candidate_id(tmp_path):
     archive, _, engine = setup(tmp_path)
     parent = candidate()
@@ -164,3 +188,6 @@ def test_valid_edit_declaration_is_archived_without_changing_candidate_id(tmp_pa
     assert result is not None
     assert result.edit_declarations[0].edit_id == "E1"
     assert archive.rows("candidates")[0]["patch_json"].find("edit_declarations") >= 0
+
+    proposal_row = archive.rows("proposals")[0]
+    assert json.loads(proposal_row["patch_json"])[-1]["edit_declarations"][0]["edit_id"] == "E1"
