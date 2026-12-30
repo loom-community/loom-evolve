@@ -28,8 +28,10 @@ class SelectionDecision:
 
 
 def relative_cost_change(candidate: float, incumbent: float) -> float:
-    if incumbent <= 0 or candidate <= 0:
-        return 0.0
+    if candidate < 0 or incumbent < 0:
+        return float("inf")
+    if incumbent == 0:
+        return 0.0 if candidate == 0 else float("inf")
     return (candidate - incumbent) / incumbent
 
 
@@ -61,6 +63,24 @@ class RegularizedSelector:
         score_delta = candidate.mean_score - incumbent.mean_score
         cost_delta = relative_cost_change(candidate.average_cost, incumbent.average_cost)
         novelty = structural_novelty(candidate_components, tried_components)
+        if candidate.average_cost < 0 or incumbent.average_cost < 0:
+            return SelectionDecision(
+                candidate.candidate.candidate_id,
+                False,
+                score_delta,
+                cost_delta,
+                novelty,
+                "negative cost is rejected",
+            )
+        if incumbent.average_cost == 0 and candidate.average_cost > 0:
+            return SelectionDecision(
+                candidate.candidate.candidate_id,
+                False,
+                score_delta,
+                cost_delta,
+                novelty,
+                "positive cost against zero-cost incumbent is rejected",
+            )
         floor = historical_best - self.policy.noise_band
         if candidate.mean_score < floor:
             return SelectionDecision(

@@ -38,6 +38,40 @@ def test_score_gain_must_pay_for_cost():
     assert abs(decision.score_delta - 0.02) < 1e-9
 
 
+def test_negative_cost_is_rejected_fail_closed():
+    seed = Candidate(make_spec(), {"max_steps": 10})
+    child = Candidate(make_spec(), {"max_steps": 11}, parent_ids=(seed.candidate_id,))
+    decision = RegularizedSelector().judge(fitness(seed, 0.5), fitness(child, 0.6, -1), 0.5)
+    assert not decision.admissible
+    assert decision.cost_delta == float("inf")
+    assert "negative cost" in decision.reason
+
+
+def test_positive_cost_against_zero_cost_incumbent_is_rejected():
+    seed = Candidate(make_spec(), {"max_steps": 10})
+    child = Candidate(make_spec(), {"max_steps": 11}, parent_ids=(seed.candidate_id,))
+    decision = RegularizedSelector().judge(fitness(seed, 0.5, 0), fitness(child, 0.6, 1), 0.5)
+    assert not decision.admissible
+    assert decision.cost_delta == float("inf")
+    assert "zero-cost incumbent" in decision.reason
+
+
+def test_zero_cost_pair_has_zero_cost_delta():
+    seed = Candidate(make_spec(), {"max_steps": 10})
+    child = Candidate(make_spec(), {"max_steps": 11}, parent_ids=(seed.candidate_id,))
+    decision = RegularizedSelector().judge(fitness(seed, 0.5, 0), fitness(child, 0.52, 0), 0.5)
+    assert decision.admissible
+    assert decision.cost_delta == 0.0
+
+
+def test_zero_cost_candidate_is_a_full_cost_reduction():
+    seed = Candidate(make_spec(), {"max_steps": 10})
+    child = Candidate(make_spec(), {"max_steps": 11}, parent_ids=(seed.candidate_id,))
+    decision = RegularizedSelector().judge(fitness(seed, 0.5, 100), fitness(child, 0.5, 0), 0.5)
+    assert decision.admissible
+    assert decision.cost_delta == -1.0
+
+
 def test_novelty_can_make_a_within_band_candidate_admissible():
     seed = Candidate(make_spec(), {"max_steps": 10})
     child = Candidate(make_spec(), {"max_steps": 11}, parent_ids=(seed.candidate_id,))

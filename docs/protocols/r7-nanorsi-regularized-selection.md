@@ -26,6 +26,12 @@
 candidate_score >= historical_best - noise_band
 ```
 
+成本值必须是非负数。负的 incumbent 或 candidate 成本会被拒绝，`SelectionDecision.reason`
+记录 `negative cost is rejected`。零成本采用确定性规则：incumbent 与 candidate 都为零时
+`cost_delta=0`，candidate 为零且 incumbent 为正时 `cost_delta=-1`，incumbent 为零且
+candidate 为正时 `cost_delta=+∞` 并拒绝。这样保留无收费的确定性运行语义，同时不会把
+相对成本的未定义分母静默归零。
+
 当候选相对 incumbent 的分数增益超过噪声带时，成本增幅必须满足：
 
 ```text
