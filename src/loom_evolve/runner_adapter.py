@@ -11,6 +11,7 @@ from typing import Any
 from loom.workflow import Registry, Runner, WorkflowSpec
 
 from .governor import Governor, Usage
+from .integrity import IntegritySession
 
 
 @dataclass(frozen=True)
@@ -26,13 +27,17 @@ class EvaluationResult:
 
 
 class RunnerAdapter:
-    def __init__(self, output_dir: str | Path, governor: Governor, registry: Registry | None = None):
+    def __init__(self, output_dir: str | Path, governor: Governor, registry: Registry | None = None,
+                 *, integrity: IntegritySession | None = None):
         self.output_dir = Path(output_dir)
         self.governor = governor
         self.registry = registry
+        self.integrity = integrity
 
     async def evaluate(self, candidate_id: str, spec: WorkflowSpec, inputs: dict[str, Any], *,
                        task_id: str, seed: int, checker=None) -> EvaluationResult:
+        if self.integrity is not None:
+            self.integrity.verify_before_evaluation()
         self.governor.reserve_run(candidate_id, Usage(task_runs=1))
         started = monotonic()
         run_id = f"rsi-{candidate_id[:12]}-{task_id}-{seed}"
@@ -50,4 +55,9 @@ class RunnerAdapter:
         payload = "".join(json.dumps(event, sort_keys=True) + "\n" for event in events)
         path.write_text(payload, encoding="utf-8")
         digest = hashlib.sha256(payload.encode()).hexdigest()
+        if self.integrity is not None:
+            self.integrity.record_execution(
+                candidate_id=candidate_id, task_id=task_id, seed=seed,
+                journal_sha256=digest, journal_ref=path,
+            )
         return EvaluationResult(success, score, result.status, output, usage, str(relative), digest)

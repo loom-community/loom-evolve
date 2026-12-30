@@ -20,6 +20,8 @@ from .experiment import EvolutionExperiment
 from .genotype import Candidate
 from .gepa_adapter import EvaluationBatch, LoomEvolveGEPAAdapter
 from .integrity import (
+    IntegrityError,
+    IntegritySession,
     build_manifest,
     contamination_categories,
     manifest_commitment,
@@ -65,6 +67,8 @@ __all__ = [
     "ExperimentConfig",
     "ExperimentReport",
     "GovernedBoundary",
+    "IntegrityError",
+    "IntegritySession",
     "LoomEvolveGEPAAdapter",
     "ModelReply",
     "ProposalEngine",

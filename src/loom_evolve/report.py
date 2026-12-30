@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Any
 
 from .archive import Archive
+from .integrity import IntegritySession
 
 
 @dataclass(frozen=True)
@@ -31,7 +32,10 @@ class ExperimentReport:
 
 
 def build_report(archive: Archive, *, experiment_id: str, generations_completed: int,
-                 stop_reason: str, finalists: list[str], budget: dict[str, Any]) -> ExperimentReport:
+                 stop_reason: str, finalists: list[str], budget: dict[str, Any],
+                 integrity: IntegritySession | None = None) -> ExperimentReport:
+    if integrity is not None:
+        integrity.verify_before_report()
     report = ExperimentReport(archive.output_dir, experiment_id, generations_completed,
                               stop_reason, tuple(finalists), budget)
     data = {

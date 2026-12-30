@@ -14,8 +14,11 @@ rejected. The evaluator verifies the commitment before using the set and
 returns failure when a registered file changes.
 
 Each run records a journal digest before the integrity marker is appended.
-Verification uses `Archive.verify_journals` when that archive implementation is
-available. The compatibility path uses the journal's own digest API. A changed
+`IntegritySession` is the explicit lifecycle binding for governed/sealed paths. It verifies the
+registered manifest before evaluator or runner execution, permits one final journal marker, and
+requires that marker to verify before `build_report` writes a report. Calls without a session keep
+the existing local behavior. Verification uses `Archive.verify_journals` when that archive
+implementation is available. The compatibility path uses the journal's own digest API. A changed
 event, reordered event, or changed value makes verification fail.
 
 ## Contamination model

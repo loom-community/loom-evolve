@@ -7,6 +7,7 @@ from .archive import Archive
 from .config import ExperimentConfig
 from .genotype import Candidate
 from .governor import Governor
+from .integrity import IntegritySession
 from .report import ExperimentReport, build_report
 from .selector import Fitness, next_generation, select_parents
 
@@ -18,17 +19,22 @@ class EvolutionExperiment:
     """Explicitly constructed experiment. Importing the extension starts nothing."""
 
     def __init__(self, config: ExperimentConfig, *, seeds: list[Candidate], evaluator: Evaluator,
-                 mutator: Mutator):
+                 mutator: Mutator, integrity: IntegritySession | None = None):
         if not seeds:
             raise ValueError("at least one seed is required")
         self.config = config
         self.seeds = seeds
         self.evaluator = evaluator
         self.mutator = mutator
+        self.integrity = integrity
 
     async def run(self) -> ExperimentReport:
         archive = Archive(self.config.output_dir)
         archive.start_experiment(self.config)
+        if self.integrity is not None:
+            if self.integrity.archive is None:
+                self.integrity.archive = archive
+            self.integrity.verify_before_evaluation()
         governor = Governor(self.config)
         fitness: list[Fitness] = []
         for seed in self.seeds:
@@ -63,8 +69,11 @@ class EvolutionExperiment:
             if value.candidate.candidate_id in finalists:
                 archive.record_status(self.config.experiment_id, value.candidate, "finalist")
         archive.finish_experiment(self.config.experiment_id, "completed")
+        if self.integrity is not None:
+            self.integrity.finalize_journal()
         return build_report(
             archive, experiment_id=self.config.experiment_id,
             generations_completed=completed, stop_reason=stop_reason, finalists=finalists,
             budget={"cost_cap": self.config.budget_cost_cap, "task_run_cap": self.config.task_run_cap},
+            integrity=self.integrity,
         )

@@ -5,12 +5,141 @@ import hashlib
 import json
 from collections.abc import Iterable, Mapping
 from copy import copy
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
 _DEFAULT_SENSITIVE_FIELDS = frozenset(
     {"sealed", "sealed_marker", "hidden_answer", "evaluation_key", "answer_key"}
 )
+
+
+class IntegrityError(RuntimeError):
+    """Raised when an explicit integrity lifecycle cannot be proven safe."""
+
+
+@dataclass
+class IntegritySession:
+    """Bind a sealed manifest and journal to an explicit evaluation lifecycle.
+
+    register captures the expected manifest before execution. Callers may
+    verify it at each evaluation boundary and finalize the journal exactly once
+    before producing a report. The default local paths do not construct a
+    session, preserving their existing behavior.
+    """
+
+    paths: tuple[str | Path, ...]
+    expected_manifest: tuple[dict[str, str], ...]
+    expected_commitment: str
+    journal: Any
+    root: str | Path | None = None
+    archive: Any | None = None
+    _evaluation_verified: bool = field(default=False, init=False, repr=False)
+    _journal_expected: str | None = field(default=None, init=False, repr=False)
+    _journal_finalized: bool = field(default=False, init=False, repr=False)
+    _execution_journals: list[tuple[Path, str]] = field(default_factory=list, init=False, repr=False)
+
+    @classmethod
+    def register(
+        cls,
+        paths: Iterable[str | Path],
+        *,
+        journal: Any,
+        root: str | Path | None = None,
+        archive: Any | None = None,
+    ) -> IntegritySession:
+        normalized_paths = tuple(paths)
+        manifest = build_manifest(normalized_paths, root=root)
+        return cls(
+            normalized_paths,
+            manifest,
+            manifest_commitment(manifest),
+            journal,
+            root,
+            archive,
+        )
+
+    def verify_before_evaluation(self) -> bool:
+        """Fail closed when the registered sealed files no longer match."""
+        if self._journal_finalized:
+            raise IntegrityError("integrity lifecycle is already finalized")
+        if (getattr(self.journal, "append", None) is None
+                or getattr(self.journal, "digest", None) is None):
+            raise IntegrityError("journal integrity API is unavailable")
+        try:
+            valid = runtime_integrity_check(
+                self.paths, self.expected_manifest, root=self.root
+            )
+            commitment_valid = (
+                manifest_commitment(self.expected_manifest) == self.expected_commitment
+            )
+        except (OSError, TypeError, ValueError) as exc:
+            raise IntegrityError("manifest integrity verification failed") from exc
+        if not valid or not commitment_valid:
+            raise IntegrityError("manifest integrity verification failed")
+        self._evaluation_verified = True
+        return True
+
+    def record_execution(
+        self, *, candidate_id: str, task_id: str, seed: int, journal_sha256: str,
+        journal_ref: str | Path | None = None,
+    ) -> None:
+        """Record a redacted execution reference in the bound journal."""
+        if self._journal_finalized:
+            raise IntegrityError("cannot append after journal finalization")
+        append = getattr(self.journal, "append", None)
+        if append is None:
+            raise IntegrityError("journal append is unavailable")
+        try:
+            append(
+                "evaluation_journal",
+                candidate_id=str(candidate_id),
+                task_id=str(task_id),
+                seed=int(seed),
+                journal_sha256=str(journal_sha256),
+                journal_ref=str(journal_ref) if journal_ref is not None else None,
+            )
+            if journal_ref is not None:
+                path = Path(journal_ref)
+                if not path.is_absolute() and self.root is not None:
+                    path = Path(self.root) / path
+                self._execution_journals.append((path, str(journal_sha256)))
+        except (OSError, TypeError, ValueError) as exc:
+            raise IntegrityError("journal event recording failed") from exc
+
+    def finalize_journal(self) -> str:
+        """Append one digest marker after evaluation and return its expected digest."""
+        if not self._evaluation_verified:
+            raise IntegrityError("evaluation integrity was not verified")
+        if self._journal_finalized:
+            raise IntegrityError("journal digest is already finalized")
+        try:
+            expected = _journal_digest(self.journal)
+            record_journal_digest(self.journal)
+        except (OSError, TypeError, ValueError) as exc:
+            raise IntegrityError("journal digest recording failed") from exc
+        self._journal_expected = expected
+        self._journal_finalized = True
+        return expected
+
+    def verify_before_report(self) -> bool:
+        """Fail closed unless the finalized journal still matches its digest."""
+        if not self._journal_finalized or self._journal_expected is None:
+            raise IntegrityError("journal digest is missing")
+        try:
+            files_valid = all(
+                path.is_file()
+                and hashlib.sha256(path.read_bytes()).hexdigest() == expected
+                for path, expected in self._execution_journals
+            )
+            valid = files_valid and verify_journal_digest(
+                self.journal, self._journal_expected, archive=self.archive
+            )
+        except Exception as exc:
+            raise IntegrityError("journal integrity verification failed") from exc
+        if not valid:
+            raise IntegrityError("journal integrity verification failed")
+        return True
 
 
 def _canonical(value: Any) -> bytes:
@@ -102,6 +231,9 @@ def runtime_integrity_check(
 def record_journal_digest(journal: Any, *, label: str = "evaluation") -> str:
     """Record the current journal digest without adding journal contents."""
     digest = _journal_digest(journal)
+    events = getattr(journal, "events", ())
+    if any(event.get("kind") == "integrity_journal_digest" for event in events):
+        raise IntegrityError("journal digest is already recorded")
     append = getattr(journal, "append", None)
     if append is None:
         raise TypeError("journal must provide append")
@@ -110,7 +242,7 @@ def record_journal_digest(journal: Any, *, label: str = "evaluation") -> str:
 
 
 def verify_journal_digest(journal: Any, expected: str, *, archive: Any | None = None) -> bool:
-    """Verify a journal through an archive when supplied, otherwise its digest API."""
+    """Verify a journal digest and optional archive journal references."""
     try:
         events = getattr(journal, "events", ())
         markers = [
@@ -122,12 +254,14 @@ def verify_journal_digest(journal: Any, expected: str, *, archive: Any | None = 
             marker = markers[-1]
             if marker != len(events) - 1:
                 return False
+            if events[marker].get("digest") != expected:
+                return False
             journal = copy(journal)
             journal.events = list(events[:marker])
+        if _journal_digest(journal) != expected:
+            return False
         verifier = getattr(archive, "verify_journals", None)
-        if verifier is not None:
-            return bool(verifier())
-        return _journal_digest(journal) == expected
+        return verifier is None or bool(verifier())
     except (OSError, TypeError, ValueError):
         return False
 

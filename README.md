@@ -34,6 +34,13 @@ mechanism: candidate admission, submission journaling, and promotion all pass th
 `loom.workflow.SealedEval`. When a boundary is attached to `CascadeEvaluator`, constitutional
 candidates are rejected by the runtime before any executor call.
 
+For an explicit sealed run, create `IntegritySession.register(paths, root=..., journal=...)` and pass
+it to `CascadeEvaluator`, `RunnerAdapter`, and `EvolutionExperiment`. The session verifies the
+registered manifest before execution, records one redacted journal digest marker, and requires
+journal verification before `build_report` writes output. Existing calls without a session keep
+their local behavior. Manifest or journal tampering and out-of-order lifecycle calls raise
+`IntegrityError` and produce no report.
+
 ## Install (local development)
 
 ```bash
