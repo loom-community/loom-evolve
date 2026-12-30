@@ -69,7 +69,10 @@ uv run --no-sync python -m loom_evolve promote EXPERIMENT_DIR CANDIDATE_ID --by 
 
 The installed package also exposes the same CLI as `loom-evolve`. `promote` accepts an optional
 `--note` and records an approval only — it never deploys. `run --config` is a skeleton that exits
-with an explicit message; construct `EvolutionExperiment` in code instead.
+with an explicit message; construct `EvolutionExperiment` in code instead. For deterministic
+recovery, `CascadeEvaluator(..., resume=True)` reuses an exact archive evaluation checkpoint
+without invoking the executor and rechecks any referenced journal before accounting the cached
+usage. The default `resume=False` keeps fresh-run semantics.
 
 ## Tests
 

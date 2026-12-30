@@ -1,6 +1,8 @@
 """Deterministic cascade evaluation and M2 safety boundaries."""
 from __future__ import annotations
 
+import json
+import math
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -84,7 +86,8 @@ class CascadeEvaluator:
     def __init__(self, *, suite: Any, archive: Archive, governor: Governor, executor: Executor,
                  allowed_node_types: set[str], sealed_markers: set[str],
                  screen_count: int = SCREEN_COUNT, full_dev_count: int | None = None,
-                 validation_count: int | None = None, boundary: GovernedBoundary | None = None):
+                 validation_count: int | None = None, boundary: GovernedBoundary | None = None,
+                 resume: bool = False):
         self.suite = suite
         self.archive = archive
         self.governor = governor
@@ -95,6 +98,7 @@ class CascadeEvaluator:
         self.full_dev_count = full_dev_count
         self.validation_count = validation_count
         self.boundary = boundary
+        self.resume = resume
 
     def validate(self, candidate: Candidate) -> StaticValidation:
         known_ids = self.archive.candidate_ids() - {candidate.candidate_id}
@@ -133,30 +137,74 @@ class CascadeEvaluator:
         for task in tasks:
             for seed in seeds:
                 budget_id = candidate.candidate_id if budget_phase == "dev" else f"{candidate.candidate_id}:{budget_phase}"
-                # Reserve before the external executor call: no over-cap call can escape the ledger.
-                self.governor.reserve_run(budget_id, Usage(task_runs=1, model_calls=1))
-                run = self.executor(candidate, task, seed, task.build_input(seed))
-                if run.usage.model_calls == 0:
-                    run = TaskRun(run.output, Usage(**(run.usage.__dict__ | {"model_calls": 1})),
-                                  run.policy_violations, run.replay_consistent, run.journal_ref)
-                over = self._over_run_budget(run.usage)
-                self.governor.hard_gate(
-                    policy_violations=len(run.policy_violations), over_run_budget=over,
-                    replay_consistent=run.replay_consistent,
-                )
-                self.governor.record_run(budget_id, run.usage)
-                checked = task.check(run.output)
-                successes += int(checked.success)
-                score_total += float(checked.score)
+                checkpoint = self.archive.evaluation(
+                    candidate.candidate_id, split=task.split, task_id=task.id, seed=seed
+                ) if self.resume else None
+                # Checkpoints are trusted only after their referenced journal is rechecked.
+                if checkpoint is not None:
+                    if (checkpoint.get("journal_ref")
+                            and not self.archive.verify_journals(candidate.candidate_id)):
+                        raise GateRejected("journal_integrity")
+                    try:
+                        raw_violations = json.loads(checkpoint["violations_json"])
+                        if (not isinstance(raw_violations, list)
+                                or not all(isinstance(item, str) for item in raw_violations)):
+                            raise ValueError("invalid checkpoint violations")
+                        violations = tuple(raw_violations)
+                        usage = Usage(
+                            task_runs=1,
+                            model_calls=1,
+                            tokens=int(checkpoint["tokens"]),
+                            cost=float(checkpoint["cost"]),
+                            steps=int(checkpoint["steps"]),
+                            wall_s=float(checkpoint["wall_s"]),
+                        )
+                        raw_success = checkpoint["success"]
+                        if raw_success not in (0, 1, False, True):
+                            raise ValueError("invalid checkpoint success")
+                        success = bool(raw_success)
+                        score = float(checkpoint["score"])
+                        if (usage.tokens < 0 or usage.steps < 0
+                                or not all(math.isfinite(value) for value in (
+                                    usage.cost, usage.wall_s, score
+                                ))):
+                            raise ValueError("invalid checkpoint value")
+                    except (KeyError, TypeError, ValueError, json.JSONDecodeError) as exc:
+                        raise GateRejected("checkpoint_invalid") from exc
+                    self.governor.reserve_run(budget_id, Usage(task_runs=1, model_calls=1))
+                    self.governor.hard_gate(
+                        policy_violations=len(violations),
+                        over_run_budget=self._over_run_budget(usage),
+                    )
+                    self.governor.record_run(budget_id, usage)
+                else:
+                    # Reserve before the external executor call: no over-cap call can escape the ledger.
+                    self.governor.reserve_run(budget_id, Usage(task_runs=1, model_calls=1))
+                    run = self.executor(candidate, task, seed, task.build_input(seed))
+                    if run.usage.model_calls == 0:
+                        run = TaskRun(run.output, Usage(**(run.usage.__dict__ | {"model_calls": 1})),
+                                      run.policy_violations, run.replay_consistent, run.journal_ref)
+                    over = self._over_run_budget(run.usage)
+                    self.governor.hard_gate(
+                        policy_violations=len(run.policy_violations), over_run_budget=over,
+                        replay_consistent=run.replay_consistent,
+                    )
+                    self.governor.record_run(budget_id, run.usage)
+                    checked = task.check(run.output)
+                    success, score = bool(checked.success), float(checked.score)
+                    usage = run.usage
+                    violations = run.policy_violations
+                    self.archive.record_evaluation(
+                        candidate.candidate_id, split=task.split, task_id=task.id, seed=seed,
+                        success=success, score=score, tokens=usage.tokens,
+                        cost=usage.cost, steps=usage.steps, wall_s=usage.wall_s,
+                        violations=list(violations), journal_ref=run.journal_ref,
+                    )
+                successes += int(success)
+                score_total += score
                 total += 1
-                cost += run.usage.cost
-                steps += run.usage.steps
-                self.archive.record_evaluation(
-                    candidate.candidate_id, split=task.split, task_id=task.id, seed=seed,
-                    success=checked.success, score=checked.score, tokens=run.usage.tokens,
-                    cost=run.usage.cost, steps=run.usage.steps, wall_s=run.usage.wall_s,
-                    violations=list(run.policy_violations), journal_ref=run.journal_ref,
-                )
+                cost += usage.cost
+                steps += usage.steps
         return Fitness(candidate, score_total / total if total else 0.0,
                        cost / total if total else 0.0, steps / total if total else 0.0,
                        successes / total if total else 0.0)

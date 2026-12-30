@@ -62,7 +62,9 @@ uv run --no-sync python -m loom_evolve promote EXPERIMENT_DIR CANDIDATE_ID --by 
 ```
 
 安装后也可以直接用 `loom-evolve` 命令，参数相同。`promote` 支持可选的 `--note`，只记录审批，
-绝不部署；`run --config` 是骨架，会显式报错退出，请在代码中构造 `EvolutionExperiment`。
+绝不部署；`run --config` 是骨架，会显式报错退出，请在代码中构造 `EvolutionExperiment`。如需确定性恢复，
+可显式使用 `CascadeEvaluator(..., resume=True)` 复用 archive 中完全匹配的评测 checkpoint，执行器不会
+再次调用，且带引用的 journal 会在记账缓存用量前重新校验。默认 `resume=False` 保持全新运行语义。
 
 ## 测试
 

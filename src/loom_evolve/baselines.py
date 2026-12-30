@@ -56,6 +56,9 @@ class _ArmArchive:
     def record_evaluation(self, candidate_id: str, **kwargs: Any) -> None:
         self._archive.record_evaluation(candidate_id, arm=self._arm, **kwargs)
 
+    def evaluation(self, candidate_id: str, **kwargs: Any) -> dict[str, Any] | None:
+        return self._archive.evaluation(candidate_id, arm=self._arm, **kwargs)
+
 
 @contextmanager
 def _arm_scope(evaluator: CascadeEvaluator, arm: str) -> Iterator[None]:
@@ -98,9 +101,17 @@ def evaluate_arm(evaluator: CascadeEvaluator, candidate: Candidate, *, arm: str,
     watermark = _evaluation_watermark(archive)
     with _arm_scope(evaluator, arm):
         fitness = evaluator._run(candidate, list(tasks), list(seeds), budget_phase=budget_phase)
-    rows = [row for row in archive.rows("evaluations")
-            if row["id"] > watermark and row["arm"] == arm
-            and row["candidate_id"] == candidate.candidate_id]
+    if evaluator.resume:
+        rows = [
+            archive.evaluation(candidate.candidate_id, arm=arm, split=task.split,
+                               task_id=task.id, seed=seed)
+            for task in tasks for seed in seeds
+        ]
+        rows = [row for row in rows if row is not None]
+    else:
+        rows = [row for row in archive.rows("evaluations")
+                if row["id"] > watermark and row["arm"] == arm
+                and row["candidate_id"] == candidate.candidate_id]
     results = tuple(RunResult(row["task_id"], row["seed"], bool(row["success"]), row["score"])
                     for row in rows)
     usage = _usage_delta(before, evaluator.governor.experiment)
