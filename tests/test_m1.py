@@ -43,6 +43,13 @@ def test_config_requires_cost_cap(tmp_path):
     with pytest.raises(ValueError): ExperimentConfig(output_dir=tmp_path, budget_cost_cap=0)
 
 
+def test_selection_mode_is_opt_in(tmp_path):
+    assert ExperimentConfig(output_dir=tmp_path).selection_mode == "pareto"
+    assert ExperimentConfig(output_dir=tmp_path, selection_mode="regularized").selection_mode == "regularized"
+    with pytest.raises(ValueError):
+        ExperimentConfig(output_dir=tmp_path, selection_mode="unsupported")
+
+
 def test_default_budget_is_record_only(tmp_path):
     governor = Governor(ExperimentConfig(output_dir=tmp_path))
     governor.record_run("unlimited", Usage(task_runs=1, model_calls=10, cost=99))
@@ -214,3 +221,38 @@ async def test_two_generation_scripted_experiment(tmp_path):
     assert len(model.calls) == 5
     assert (tmp_path / "report.md").exists()
     assert not Archive(tmp_path).rows("promotions")
+
+
+@pytest.mark.asyncio
+async def test_regularized_selection_rejects_candidate_below_historical_floor(tmp_path):
+    seed = candidate("seed")
+    parents_seen: list[str] = []
+
+    async def evaluate(value, generation):
+        return Fitness(value, 0.8 if generation == 0 else 0.7, 1, 1)
+
+    def mutate(parent, generation, index):
+        parents_seen.append(parent.candidate_id)
+        operation = SetPrompt(node_id="ask", text=f"g{generation}-{index}")
+        changed, harness = apply_patch(parent.spec, parent.harness, [operation])
+        return Candidate(
+            changed,
+            harness,
+            (parent.candidate_id,),
+            patch=(operation,),
+            generation=generation,
+        )
+
+    await EvolutionExperiment(
+        config(
+            tmp_path,
+            generations=2,
+            population_size=1,
+            selection_mode="regularized",
+        ),
+        seeds=[seed],
+        evaluator=evaluate,
+        mutator=mutate,
+    ).run()
+
+    assert parents_seen == [seed.candidate_id, seed.candidate_id]

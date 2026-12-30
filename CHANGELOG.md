@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- R7: `ExperimentConfig.selection_mode="regularized"` opt-in integration with
+  `EvolutionExperiment`; the default Pareto loop remains unchanged, and regularized
+  selection stays a pure experiment decision without promotion or deployment authority.
 - R2: budget-matched baseline arms (`baselines.py`): placebo / best-of-N / majority-vote /
   IID random / single-step, sharing the evolution accounting and boundary-submission path;
   `compare_arms` equal-cost comparison via `paired_bootstrap`. Pre-registration protocol draft

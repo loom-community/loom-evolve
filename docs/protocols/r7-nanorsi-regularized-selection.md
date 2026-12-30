@@ -1,6 +1,6 @@
 # R7 nanoRSI 风格正则化选择协议
 
-状态：首版实现，默认不替换现有 Pareto selector。
+状态：首版实现，默认不替换现有 Pareto selector；可通过 `ExperimentConfig.selection_mode="regularized"` 显式启用。
 
 ## 目标
 
@@ -10,7 +10,7 @@
 2. 超过噪声带的收益必须支付对应的成本增长。
 3. 噪声带内的候选只能通过成本下降或结构探索获得正则化效用。
 
-实现位于 `src/loom_evolve/regularized_selector.py`。
+实现位于 `src/loom_evolve/regularized_selector.py`，由 `EvolutionExperiment` 在正则化模式下用于每代的 incumbent/候选筛选。默认的 `selection_mode="pareto"` 保持原有循环行为。
 
 ## 纯判定边界
 
