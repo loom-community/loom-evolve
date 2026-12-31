@@ -72,6 +72,7 @@ class Candidate:
     rationale: str = ""
     proposer: str = "scripted"
     generation: int = 0
+    edit_declarations: tuple[object, ...] = ()
     candidate_id: str = field(init=False)
 
     def __post_init__(self) -> None:

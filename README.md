@@ -34,6 +34,13 @@ mechanism: candidate admission, submission journaling, and promotion all pass th
 `loom.workflow.SealedEval`. When a boundary is attached to `CascadeEvaluator`, constitutional
 candidates are rejected by the runtime before any executor call.
 
+For an explicit sealed run, create `IntegritySession.register(paths, root=..., journal=...)` and pass
+it to `CascadeEvaluator`, `RunnerAdapter`, and `EvolutionExperiment`. The session verifies the
+registered manifest before execution, records one redacted journal digest marker, and requires
+journal verification before `build_report` writes output. Existing calls without a session keep
+their local behavior. Manifest or journal tampering and out-of-order lifecycle calls raise
+`IntegrityError` and produce no report.
+
 ## Install (local development)
 
 ```bash
@@ -69,7 +76,10 @@ uv run --no-sync python -m loom_evolve promote EXPERIMENT_DIR CANDIDATE_ID --by 
 
 The installed package also exposes the same CLI as `loom-evolve`. `promote` accepts an optional
 `--note` and records an approval only — it never deploys. `run --config` is a skeleton that exits
-with an explicit message; construct `EvolutionExperiment` in code instead.
+with an explicit message; construct `EvolutionExperiment` in code instead. For deterministic
+recovery, `CascadeEvaluator(..., resume=True)` reuses an exact archive evaluation checkpoint
+without invoking the executor and rechecks any referenced journal before accounting the cached
+usage. The default `resume=False` keeps fresh-run semantics.
 
 ## Tests
 

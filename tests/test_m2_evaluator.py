@@ -58,12 +58,13 @@ class FakeSuite:
 
 
 def cascade(tmp_path, executor, **config_kwargs):
+    resume = config_kwargs.pop("resume", False)
     archive = Archive(tmp_path)
     config = cfg(tmp_path, **config_kwargs)
     archive.start_experiment(config)
     return CascadeEvaluator(
         suite=FakeSuite(), archive=archive, governor=Governor(config), executor=executor,
-        allowed_node_types={"llm"}, sealed_markers={"SEALED_CANARY_M2"},
+        allowed_node_types={"llm"}, sealed_markers={"SEALED_CANARY_M2"}, resume=resume,
     ), archive
 
 
@@ -128,6 +129,95 @@ def test_adversarial_journal_tampering_detected(tmp_path):
                               score=1, journal_ref="journals/x.jsonl")
     journal.write_text("evil\n", encoding="utf-8")
     assert not archive.verify_journals("candidate")
+
+
+
+def test_evaluator_reuses_archive_checkpoint_without_executor(tmp_path):
+    calls = []
+
+    def execute(*args):
+        calls.append(args)
+        raise AssertionError("checkpoint reuse must not call executor")
+
+    evaluator, archive = cascade(tmp_path, execute, resume=True)
+    candidate = make_candidate()
+    archive.record_evaluation(
+        candidate.candidate_id,
+        split="dev",
+        task_id="dev-0",
+        seed=1,
+        success=True,
+        score=0.75,
+        tokens=3,
+        cost=0.02,
+        steps=2,
+        wall_s=0.1,
+    )
+
+    fitness = evaluator._run(candidate, [FakeTask("dev-0", "dev")], [1])
+
+    assert fitness.mean_score == 0.75
+    assert fitness.success_rate == 1.0
+    assert calls == []
+    assert evaluator.governor.experiment.task_runs == 1
+    assert evaluator.governor.experiment.model_calls == 1
+
+
+def test_evaluator_rejects_tampered_checkpoint_journal(tmp_path):
+    calls = []
+
+    def execute(*args):
+        calls.append(args)
+        raise AssertionError("tampered checkpoint must not call executor")
+
+    evaluator, archive = cascade(tmp_path, execute, resume=True)
+    candidate = make_candidate()
+    journal = tmp_path / "journals" / "checkpoint.jsonl"
+    journal.write_text("stable\\n", encoding="utf-8")
+    archive.record_evaluation(
+        candidate.candidate_id,
+        split="dev",
+        task_id="dev-0",
+        seed=1,
+        success=True,
+        score=1,
+        journal_ref="journals/checkpoint.jsonl",
+    )
+    journal.write_text("tampered\\n", encoding="utf-8")
+
+    with pytest.raises(GateRejected, match="journal_integrity"):
+        evaluator._run(candidate, [FakeTask("dev-0", "dev")], [1])
+    assert calls == []
+
+
+
+def test_evaluator_rejects_malformed_checkpoint_without_executor(tmp_path):
+    calls = []
+
+    def execute(*args):
+        calls.append(args)
+        raise AssertionError("malformed checkpoint must not call executor")
+
+    evaluator, archive = cascade(tmp_path, execute, resume=True)
+    candidate = make_candidate()
+    archive.record_evaluation(
+        candidate.candidate_id,
+        split="dev",
+        task_id="dev-0",
+        seed=1,
+        success=True,
+        score=1,
+        violations=["not-json"],
+    )
+    with archive.connect() as connection:
+        connection.execute(
+            "UPDATE evaluations SET violations_json=? WHERE candidate_id=?",
+            ("{", candidate.candidate_id),
+        )
+
+    with pytest.raises(GateRejected, match="checkpoint_invalid"):
+        evaluator._run(candidate, [FakeTask("dev-0", "dev")], [1])
+    assert calls == []
 
 
 def test_adversarial_constitutional_touch_rejected():

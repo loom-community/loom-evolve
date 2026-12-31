@@ -112,6 +112,8 @@ class Archive:
                          *, proposal_mode: str | None = None, rejection_reason: str | None = None,
                          proposal_tokens: int | None = None, proposal_cost: float | None = None) -> None:
         patch = [op.model_dump(mode="json") for op in candidate.patch]
+        if candidate.edit_declarations:
+            patch.append({"edit_declarations": [item.__dict__ for item in candidate.edit_declarations]})
         with self.connect() as connection:
             connection.execute(
                 """INSERT INTO candidates(id,experiment_id,parent_ids_json,patch_json,rationale,proposer,
@@ -183,12 +185,17 @@ class Archive:
     def record_proposal(self, experiment_id: str, *, mode: str, parent_ids: tuple[str, ...],
                         patch: list[dict[str, Any]], proposer: str, rationale: str,
                         created_at: str, status: str, rejection_reason: str | None = None,
-                        tokens: int = 0, cost: float = 0.0) -> None:
+                        tokens: int = 0, cost: float = 0.0,
+                        edit_declarations: object = ()) -> None:
+        patch_payload = [
+            *patch,
+            {"edit_declarations": edit_declarations},
+        ]
         with self.connect() as connection:
             connection.execute(
                 """INSERT INTO proposals(experiment_id,mode,parent_ids_json,patch_json,proposer,
                 rationale,created_at,status,rejection_reason,tokens,cost) VALUES(?,?,?,?,?,?,?,?,?,?,?)""",
-                (experiment_id, mode, _json(parent_ids), _json(patch), proposer, rationale,
+                (experiment_id, mode, _json(parent_ids), _json(patch_payload), proposer, rationale,
                  created_at, status, rejection_reason, tokens, cost),
             )
 
