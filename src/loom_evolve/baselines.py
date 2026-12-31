@@ -8,14 +8,14 @@ content-addressed candidate (a placebo copy collapses to the parent's id).
 """
 from __future__ import annotations
 
-from collections.abc import Iterator, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from typing import Any
 
 from .archive import Archive
 from .evaluator import CascadeEvaluator, EvaluationTask
-from .experiment_stats import paired_bootstrap
+from .experiment_stats import cluster_sensitivity, paired_bootstrap
 from .genotype import Candidate, SetPrompt, apply_patch
 from .governor import GateRejected, Usage
 from .proposer import propose_random
@@ -233,11 +233,14 @@ def run_single_step(evaluator: CascadeEvaluator, parent: Candidate, *,
 
 
 def compare_arms(reference: ArmSummary, others: Sequence[ArmSummary], *,
-                 iterations: int = 10000, seed: int = 2026) -> dict[str, dict[str, Any]]:
+                 iterations: int = 10000, seed: int = 2026,
+                 clusters: Mapping[str, str] | None = None) -> dict[str, dict[str, Any]]:
     """Equal-cost comparison table of each arm against the reference arm.
 
     Paired bootstrap requires identical per-run sample counts; unpaired arms
     get ``paired_bootstrap=None`` and must not be used for superiority claims.
+    ``clusters`` maps task_id to task category and adds the R2 task-cluster
+    sensitivity analysis; without it ``cluster_sensitivity`` stays ``None``.
     """
     def entry(summary: ArmSummary) -> dict[str, Any]:
         return {
@@ -256,7 +259,15 @@ def compare_arms(reference: ArmSummary, others: Sequence[ArmSummary], *,
         if reference.scores and len(reference.scores) == len(summary.scores):
             item["paired_bootstrap"] = paired_bootstrap(reference.scores, summary.scores,
                                                         iterations=iterations, seed=seed)
+            item["cluster_sensitivity"] = None
+            if clusters is not None:
+                labels = [clusters.get(result.task_id) for result in reference.results]
+                if None in labels:
+                    raise ValueError("cluster labels missing for reference tasks")
+                item["cluster_sensitivity"] = cluster_sensitivity(
+                    reference.scores, summary.scores, labels, iterations=iterations, seed=seed)
         else:
             item["paired_bootstrap"] = None
+            item["cluster_sensitivity"] = None
         table[summary.arm] = item
     return table

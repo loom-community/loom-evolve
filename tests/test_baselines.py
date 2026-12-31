@@ -197,6 +197,27 @@ def test_compare_arms_reports_paired_ci_and_flags_unpaired(tmp_path):
     assert table["evolution"]["cost"] == pytest.approx(0.04)
 
 
+def test_compare_arms_reports_cluster_sensitivity_only_with_labels(tmp_path):
+    calls = []
+    evaluator, archive = cascade(tmp_path, counted_executor(calls))
+    parent = seeded_parent(archive)
+    tasks = two_tasks()
+    control = evaluate_arm(evaluator, parent, arm="evolution", tasks=tasks, seeds=[7, 8])
+    placebo = run_placebo(evaluator, parent, tasks=tasks, seeds=[7, 8])
+    voted = run_majority_vote(evaluator, parent, retries=3, tasks=tasks, seed=10)
+    labels = {"dev-0": "extraction", "dev-1": "code_repair"}
+    table = compare_arms(control, [placebo, voted], iterations=200, clusters=labels)
+    sensitivity = table["placebo"]["cluster_sensitivity"]
+    assert sensitivity["verdict"] == "consistent"
+    assert sensitivity["clusters"]["extraction"]["runs"] == 2
+    assert sensitivity["clusters"]["code_repair"]["difference"] == 0.0
+    assert table["majority_vote"]["cluster_sensitivity"] is None
+    without_labels = compare_arms(control, [placebo], iterations=200)
+    assert without_labels["placebo"]["cluster_sensitivity"] is None
+    with pytest.raises(ValueError):
+        compare_arms(control, [placebo], iterations=200, clusters={"dev-0": "extraction"})
+
+
 def test_retry_rejects_nonpositive_retries(tmp_path):
     evaluator, archive = cascade(tmp_path, counted_executor([]))
     parent = seeded_parent(archive)
