@@ -15,6 +15,12 @@ from .baselines import (
 from .boundary import GovernedBoundary
 from .config import ExperimentConfig, RunBudget
 from .curation import CurationThresholds, classify_tasks, curate_tasks, curated_calibration
+from .edit_declaration import (
+    DeclarationValidation,
+    EditDeclaration,
+    parse_edit_declarations,
+    validate_edit_declarations,
+)
 from .evaluator import CascadeEvaluator
 from .experiment import EvolutionExperiment
 from .genotype import Candidate
@@ -37,6 +43,7 @@ from .proposer import (
     propose_reflective,
 )
 from .real_client import ModelReply, Sub2APIClient
+from .regularized_selector import RegularizedSelector, SelectionDecision, SelectionPolicy
 from .report import ExperimentReport
 
 
@@ -60,6 +67,8 @@ __all__ = [
     "Candidate",
     "CascadeEvaluator",
     "CurationThresholds",
+    "DeclarationValidation",
+    "EditDeclaration",
     "EvaluationBatch",
     "EvolutionExperiment",
     "ExperimentConfig",
@@ -68,8 +77,11 @@ __all__ = [
     "LoomEvolveGEPAAdapter",
     "ModelReply",
     "ProposalEngine",
+    "RegularizedSelector",
     "RunBudget",
     "ScriptedModel",
+    "SelectionDecision",
+    "SelectionPolicy",
     "Sub2APIClient",
     "build_manifest",
     "classify_tasks",
@@ -79,6 +91,7 @@ __all__ = [
     "curated_calibration",
     "evaluate_arm",
     "manifest_commitment",
+    "parse_edit_declarations",
     "probe_candidate_context",
     "propose_crossover",
     "propose_random",
@@ -91,6 +104,7 @@ __all__ = [
     "run_placebo",
     "run_single_step",
     "runtime_integrity_check",
+    "validate_edit_declarations",
     "verify_journal_digest",
     "verify_manifest",
 ]

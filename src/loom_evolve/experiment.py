@@ -7,6 +7,7 @@ from .archive import Archive
 from .config import ExperimentConfig
 from .genotype import Candidate
 from .governor import Governor
+from .regularized_selector import RegularizedSelector
 from .report import ExperimentReport, build_report
 from .selector import Fitness, next_generation, select_parents
 
@@ -26,6 +27,50 @@ class EvolutionExperiment:
         self.evaluator = evaluator
         self.mutator = mutator
 
+    @staticmethod
+    def _components(values: list[Fitness]) -> set[str]:
+        return {
+            operation.op
+            for value in values
+            for operation in value.candidate.patch
+        }
+
+    @staticmethod
+    def _incumbent(values: list[Fitness]) -> Fitness:
+        return max(
+            values,
+            key=lambda item: (
+                item.mean_score,
+                item.success_rate,
+                -item.average_cost,
+                -item.average_steps,
+                item.candidate.candidate_id,
+            ),
+        )
+
+    def _select_regularized(
+        self,
+        incumbent: Fitness,
+        candidates: list[Fitness],
+        historical_best: float,
+        tried_components: set[str],
+    ) -> Fitness | None:
+        selector = RegularizedSelector()
+        components = {
+            value.candidate.candidate_id: tuple(
+                operation.op for operation in value.candidate.patch
+            )
+            for value in candidates
+        }
+        winner, _ = selector.select(
+            incumbent,
+            candidates,
+            historical_best,
+            components=components,
+            tried_components=tried_components,
+        )
+        return winner
+
     async def run(self) -> ExperimentReport:
         archive = Archive(self.config.output_dir)
         archive.start_experiment(self.config)
@@ -37,10 +82,17 @@ class EvolutionExperiment:
             fitness.append(value)
             archive.record_status(self.config.experiment_id, seed, "evaluated")
         seeds_fitness = list(fitness)
+        historical_best = max(value.mean_score for value in fitness)
+        tried_components = self._components(fitness)
         completed = 0
         try:
             for generation in range(1, self.config.generations + 1):
-                parents = select_parents(fitness, max(1, min(len(fitness), self.config.population_size)))
+                if self.config.selection_mode == "regularized":
+                    parents = [self._incumbent(fitness)]
+                else:
+                    parents = select_parents(
+                        fitness, max(1, min(len(fitness), self.config.population_size))
+                    )
                 children: list[Fitness] = []
                 for index in range(self.config.population_size):
                     parent = parents[index % len(parents)].candidate
@@ -51,7 +103,21 @@ class EvolutionExperiment:
                     value = await self.evaluator(candidate, generation)
                     children.append(value)
                     archive.record_status(self.config.experiment_id, candidate, "evaluated")
-                fitness = next_generation(seeds_fitness, [*fitness, *children], self.config.population_size)
+                if self.config.selection_mode == "regularized":
+                    incumbent = self._incumbent(fitness)
+                    winner = self._select_regularized(
+                        incumbent, children, historical_best, tried_components
+                    )
+                    historical_best = max(
+                        historical_best,
+                        *(value.mean_score for value in children),
+                    )
+                    tried_components.update(self._components(children))
+                    fitness = [winner or incumbent]
+                else:
+                    fitness = next_generation(
+                        seeds_fitness, [*fitness, *children], self.config.population_size
+                    )
                 completed = generation
                 if governor.should_stop(generation):
                     break
