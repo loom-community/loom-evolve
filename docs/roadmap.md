@@ -76,6 +76,10 @@
 - `ExperimentConfig.selection_mode="regularized"` 已接入 `EvolutionExperiment`，默认仍为 `"pareto"`；正则化模式只筛选下一代的单个 incumbent/候选，不取得运行时晋升权限。与 Pareto selector 的预算匹配消融仍待独立实验。
 - 持续自改进必须带遗忘（Claude Code 规则只增不减→膨胀 1200% 教训）。判据：规则/记忆有条目上限、
   过期与淘汰，且修剪不破坏宪法层。
+- 进展（2026-12-31）：`retention.py` 提供确定性的 `RetentionPolicy`/`RetentionEntry` 原语，
+  支持 `max_entries`、可选 `max_age`、最近使用顺序淘汰和 `constitutional=True` 保护；5 项
+  零 key 测试覆盖过期、容量、稳定 tie-break、宪法条目与参数校验。它不修改 append-only archive，
+  也不声称已接入 loom-agent 持久化循环。
 
 ### R8（后续）loom-agent 应用层循环
 - 在 loom-agent 用本引擎 + 其治理内核搭反思/固化循环；默认关闭、用户 opt-in、用户数据隔离、
