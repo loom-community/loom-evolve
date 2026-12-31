@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import sys
 from pathlib import Path
 
 from .archive import Archive
@@ -33,7 +34,21 @@ def main(argv: list[str] | None = None) -> int:
         print(path.read_text(encoding="utf-8"))
         return 0
     if args.command == "promote":
-        Archive(args.experiment_dir).decide_promotion(
+        if not (args.experiment_dir / "archive.sqlite").is_file():
+            print("no archive.sqlite found in experiment directory", file=sys.stderr)
+            return 1
+        archive = Archive(args.experiment_dir)
+        candidates = archive.rows("candidates")
+        if not any(row["id"] == args.candidate_id for row in candidates):
+            print(f"unknown candidate: {args.candidate_id}", file=sys.stderr)
+            return 1
+        if not any(
+            row["id"] == args.candidate_id and row["status"] == "finalist"
+            for row in candidates
+        ):
+            print("no recorded finalist for candidate; only finalists may be approved", file=sys.stderr)
+            return 1
+        archive.decide_promotion(
             args.candidate_id, decided_by=args.decided_by, approved=True, note=args.note
         )
         print("approval recorded; no deployment was performed")
