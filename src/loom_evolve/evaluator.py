@@ -15,6 +15,7 @@ from .archive import Archive
 from .boundary import GovernedBoundary
 from .genotype import Candidate, StaticValidation, static_validate
 from .governor import GateRejected, Governor, Usage
+from .integrity import IntegritySession
 from .selector import Fitness, pareto_front
 
 
@@ -87,7 +88,7 @@ class CascadeEvaluator:
                  allowed_node_types: set[str], sealed_markers: set[str],
                  screen_count: int = SCREEN_COUNT, full_dev_count: int | None = None,
                  validation_count: int | None = None, boundary: GovernedBoundary | None = None,
-                 resume: bool = False):
+                 resume: bool = False, integrity: IntegritySession | None = None):
         self.suite = suite
         self.archive = archive
         self.governor = governor
@@ -99,6 +100,7 @@ class CascadeEvaluator:
         self.validation_count = validation_count
         self.boundary = boundary
         self.resume = resume
+        self.integrity = integrity
 
     def validate(self, candidate: Candidate) -> StaticValidation:
         known_ids = self.archive.candidate_ids() - {candidate.candidate_id}
@@ -217,6 +219,8 @@ class CascadeEvaluator:
                 (budget.max_cost is not None and usage.cost > budget.max_cost))
 
     def evaluate_generation(self, candidates: Sequence[Candidate], *, seed_pair: tuple[int, int]) -> list[Fitness]:
+        if self.integrity is not None:
+            self.integrity.verify_before_evaluation()
         screened: list[Fitness] = []
         dev = self.suite.tasks("dev")
         for candidate in candidates:
@@ -241,6 +245,8 @@ class CascadeEvaluator:
         return full
 
     def evaluate_finalists(self, finalists: Sequence[Candidate], *, seeds: tuple[int, int, int]) -> list[Fitness]:
+        if self.integrity is not None:
+            self.integrity.verify_before_evaluation()
         if len(finalists) > 3:
             raise ValueError("at most three finalists may see sealed evaluation")
         return [self._run(candidate, self.suite.tasks("sealed"), list(seeds), budget_phase="sealed")
