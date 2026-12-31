@@ -1,6 +1,7 @@
 """Small governed evolution loop used by the v0.1 scaffold and CI example."""
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Awaitable, Callable
 
 from .archive import Archive
@@ -20,7 +21,8 @@ class EvolutionExperiment:
     """Explicitly constructed experiment. Importing the extension starts nothing."""
 
     def __init__(self, config: ExperimentConfig, *, seeds: list[Candidate], evaluator: Evaluator,
-                 mutator: Mutator, integrity: IntegritySession | None = None):
+                 mutator: Mutator, integrity: IntegritySession | None = None,
+                 governor: Governor | None = None):
         if not seeds:
             raise ValueError("at least one seed is required")
         self.config = config
@@ -28,6 +30,18 @@ class EvolutionExperiment:
         self.evaluator = evaluator
         self.mutator = mutator
         self.integrity = integrity
+        self.governor = governor
+
+    def _shared_governor(self) -> Governor:
+        evaluator_governor = getattr(self.evaluator, "governor", None)
+        if self.governor is not None and evaluator_governor is not None:
+            if self.governor is not evaluator_governor:
+                raise ValueError("experiment and evaluator must share one Governor")
+        governor = self.governor or evaluator_governor or Governor(self.config)
+        if governor.config != self.config:
+            raise ValueError("experiment and governor configs must match")
+        self.governor = governor
+        return governor
 
     @staticmethod
     def _components(values: list[Fitness]) -> set[str]:
@@ -80,18 +94,19 @@ class EvolutionExperiment:
             if self.integrity.archive is None:
                 self.integrity.archive = archive
             self.integrity.verify_before_evaluation()
-        governor = Governor(self.config)
+        governor = self._shared_governor()
         fitness: list[Fitness] = []
-        for seed in self.seeds:
-            archive.record_candidate(self.config.experiment_id, seed)
-            value = await self.evaluator(seed, 0)
-            fitness.append(value)
-            archive.record_status(self.config.experiment_id, seed, "evaluated")
-        seeds_fitness = list(fitness)
-        historical_best = max(value.mean_score for value in fitness)
-        tried_components = self._components(fitness)
         completed = 0
+        experiment_status = "completed"
         try:
+            for seed in self.seeds:
+                archive.record_candidate(self.config.experiment_id, seed)
+                value = await self.evaluator(seed, 0)
+                fitness.append(value)
+                archive.record_status(self.config.experiment_id, seed, "evaluated")
+            seeds_fitness = list(fitness)
+            historical_best = max(value.mean_score for value in fitness)
+            tried_components = self._components(fitness)
             for generation in range(1, self.config.generations + 1):
                 if self.config.selection_mode == "regularized":
                     parents = [self._incumbent(fitness)]
@@ -127,14 +142,24 @@ class EvolutionExperiment:
                 completed = generation
                 if governor.should_stop(generation):
                     break
-        except KeyboardInterrupt:
+        except (KeyboardInterrupt, asyncio.CancelledError):
             governor.interrupt()
-        stop_reason = governor.stopped_reason or "generation_limit"
-        finalists = [x.candidate.candidate_id for x in select_parents(fitness, min(3, len(fitness)))]
-        for value in fitness:
-            if value.candidate.candidate_id in finalists:
-                archive.record_status(self.config.experiment_id, value.candidate, "finalist")
-        archive.finish_experiment(self.config.experiment_id, "completed")
+            experiment_status = "interrupted"
+        except Exception:
+            experiment_status = "failed"
+            if not governor.stopped_reason:
+                governor.stopped_reason = "evaluation_error"
+            raise
+        finally:
+            stop_reason = governor.stopped_reason or "generation_limit"
+            finalists = [
+                value.candidate.candidate_id
+                for value in select_parents(fitness, min(3, len(fitness)))
+            ] if fitness else []
+            for value in fitness:
+                if value.candidate.candidate_id in finalists:
+                    archive.record_status(self.config.experiment_id, value.candidate, "finalist")
+            archive.finish_experiment(self.config.experiment_id, experiment_status)
         if self.integrity is not None:
             self.integrity.finalize_journal()
         return build_report(

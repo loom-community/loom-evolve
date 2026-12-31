@@ -256,3 +256,62 @@ async def test_regularized_selection_rejects_candidate_below_historical_floor(tm
     ).run()
 
     assert parents_seen == [seed.candidate_id, seed.candidate_id]
+
+
+@pytest.mark.asyncio
+async def test_experiment_uses_evaluator_governor_and_records_interrupt(tmp_path):
+    seed = candidate("seed")
+    governor = Governor(config(tmp_path, generations=1, population_size=1))
+
+    async def evaluate(value, generation):
+        del value, generation
+        raise KeyboardInterrupt
+
+    evaluate.governor = governor
+    experiment = EvolutionExperiment(
+        config(tmp_path, generations=1, population_size=1),
+        seeds=[seed], evaluator=evaluate,
+        mutator=lambda parent, generation, index: parent,
+    )
+    report = await experiment.run()
+
+    assert experiment.governor is governor
+    assert report.stop_reason == "human_interrupt"
+    assert Archive(tmp_path).rows("experiments")[0]["status"] == "interrupted"
+
+
+def test_experiment_rejects_mismatched_governors(tmp_path):
+    experiment_config = config(tmp_path, generations=1, population_size=1)
+    first = Governor(experiment_config)
+    second = Governor(experiment_config)
+
+    async def evaluate(value, generation):
+        del value, generation
+        return Fitness(candidate("result"), 1.0, 0.0, 0.0)
+
+    evaluate.governor = first
+    experiment = EvolutionExperiment(
+        experiment_config, seeds=[candidate("seed")], evaluator=evaluate,
+        mutator=lambda parent, generation, index: parent, governor=second,
+    )
+    with pytest.raises(ValueError, match="must share one Governor"):
+        experiment._shared_governor()
+
+
+@pytest.mark.asyncio
+async def test_experiment_failure_is_not_reported_completed(tmp_path):
+    seed = candidate("seed")
+
+    async def evaluate(value, generation):
+        del value, generation
+        raise RuntimeError("evaluation failed")
+
+    experiment = EvolutionExperiment(
+        config(tmp_path, generations=1, population_size=1),
+        seeds=[seed], evaluator=evaluate,
+        mutator=lambda parent, generation, index: parent,
+    )
+    with pytest.raises(RuntimeError, match="evaluation failed"):
+        await experiment.run()
+
+    assert Archive(tmp_path).rows("experiments")[0]["status"] == "failed"

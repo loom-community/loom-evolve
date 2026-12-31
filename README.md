@@ -79,7 +79,10 @@ The installed package also exposes the same CLI as `loom-evolve`. `promote` acce
 with an explicit message; construct `EvolutionExperiment` in code instead. For deterministic
 recovery, `CascadeEvaluator(..., resume=True)` reuses an exact archive evaluation checkpoint
 without invoking the executor and rechecks any referenced journal before accounting the cached
-usage. The default `resume=False` keeps fresh-run semantics.
+usage. The default `resume=False` keeps fresh-run semantics. `EvolutionExperiment` and a
+`CascadeEvaluator` can be given the same `Governor`; the experiment rejects mismatched governors.
+Cascade terminal outcomes (executor failure/cancellation, gate rejection, and checker failure) are
+settled with their explicit status and retained as non-completed archive rows.
 
 ## Tests
 
