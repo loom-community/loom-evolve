@@ -52,9 +52,10 @@
 - 提供 GEPAAdapter 兼容接口（`evaluate` + `make_reflective_dataset`），数据源=loom journal/trace。
   日后可换用/对接 gepa、OpenEvolve 而不重写。判据：能用外部 gepa 驱动本仓候选评估。
 - 进展（2026-12-26）：`gepa_adapter.py`（LoomEvolveGEPAAdapter，duck-typed 无硬依赖），
-  反思数据仅六字段白名单、dev-only、boundary 提交前置。12 项确定性测试；真实 gepa 导入级 smoke
-  属性兼容（其 EvaluationBatch 多 num_metric_calls 字段）；`gepa.optimize` 端到端与
-  dict↔Candidate shim 待验证，见 `docs/protocols/r4-gepa-adapter.md`。
+  反思数据仅六字段白名单、dev-only、boundary 提交前置。16 项确定性测试；真实 gepa 导入级 smoke
+  属性兼容（其 EvaluationBatch 多 num_metric_calls 字段）；`dict[str, str]`↔Candidate shim
+  已实现并沿用受治理评估路径。`gepa.optimize` 端到端仍待真实 reflection LLM 与预算验证，
+  见 `docs/protocols/r4-gepa-adapter.md`。
 
 ### R5（中）选择策略改进（带匹配消融）
 - 借鉴 HGM CMP（clade metaproductivity，用后代统计估自改潜力）与 quality-diversity archive。

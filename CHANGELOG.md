@@ -17,7 +17,9 @@
 - R3: task-discrimination curation (`curation.py`): Easy/Optimizable/Impossible/Flaky
   classification with orthogonal flaky criteria; never relaxes `calibration_gates`.
 - R4: GEPA-compatible adapter (`gepa_adapter.py`): `evaluate` + `make_reflective_dataset`
-  with sanitized dev-only reflective data; duck-typed, no hard gepa dependency.
+  with sanitized dev-only reflective data; duck-typed, no hard gepa dependency. Optional
+  `base_candidate` now translates GEPA `dict[str, str]` candidates into governed `Candidate`
+  objects for both evaluation and reflection; no real-model run.
 - R5: matched selection ablation (`selection_ablation.py`) with greedy/random/MAP-Elites/island
   arms and fixed-pool/seed/budget fingerprints.
 - R6: evaluation integrity primitives (`integrity.py`) for manifest commitments, journal digests,

@@ -10,7 +10,11 @@ from test_m2_evaluator import FakeTask, cfg, make_candidate
 
 from loom_evolve import Archive, GovernedBoundary
 from loom_evolve.evaluator import TaskRun
-from loom_evolve.gepa_adapter import EvaluationBatch, LoomEvolveGEPAAdapter
+from loom_evolve.gepa_adapter import (
+    EvaluationBatch,
+    LoomEvolveGEPAAdapter,
+    candidate_from_components,
+)
 from loom_evolve.governor import Usage
 
 
@@ -154,3 +158,53 @@ def test_zero_key_deterministic_run(tmp_path, monkeypatch):
     assert first == second
     dataset = adapter.make_reflective_dataset(candidate, first, ["n0"])
     assert dataset == adapter.make_reflective_dataset(candidate, second, ["n0"])
+
+
+def test_candidate_from_components_translates_prompts_and_harness():
+    base = make_candidate("initial")
+    candidate = candidate_from_components(
+        base,
+        {"n0": "updated", "harness:max_steps": "12"},
+    )
+
+    prompt = candidate.spec.nodes[0].config["prompt"]["user"]
+    assert prompt == "updated"
+    assert candidate.harness["max_steps"] == 12
+    assert candidate.parent_ids == (base.candidate_id,)
+    assert len(candidate.patch) == 2
+
+
+def test_adapter_evaluates_gepa_mapping_through_candidate_shim():
+    base = make_candidate("initial")
+    seen = []
+
+    def executor(candidate, task, seed, inputs):
+        seen.append(candidate)
+        return TaskRun("ok")
+
+    adapter = LoomEvolveGEPAAdapter(executor, base_candidate=base, seed=4)
+    result = adapter.evaluate(dev_batch(1), {"n0": "from-gepa"})
+
+    assert result.scores == [1.0]
+    assert seen[0].spec.nodes[0].config["prompt"]["user"] == "from-gepa"
+    assert seen[0].parent_ids == (base.candidate_id,)
+
+
+def test_adapter_reflects_gepa_mapping_through_candidate_shim():
+    base = make_candidate("initial")
+    adapter = LoomEvolveGEPAAdapter(ok_executor, base_candidate=base, seed=4)
+    traced = adapter.evaluate(dev_batch(2), {"n0": "from-gepa"}, capture_traces=True)
+
+    dataset = adapter.make_reflective_dataset(
+        {"n0": "from-gepa"}, traced, ["n0"]
+    )
+
+    assert [record["task_id"] for record in dataset["n0"]] == ["dev-1"]
+
+
+def test_candidate_from_components_rejects_unknown_and_invalid_harness():
+    base = make_candidate()
+    with pytest.raises(ValueError, match="unknown component"):
+        candidate_from_components(base, {"missing": "text"})
+    with pytest.raises(ValueError, match="harness:max_steps"):
+        candidate_from_components(base, {"harness:max_steps": "unbounded"})
