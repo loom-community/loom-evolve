@@ -57,3 +57,13 @@ score_weight * score_delta
 ## 与治理层的关系
 
 选择器属于 `loom-evolve` 的实验策略。预算、sealed evaluator、journal、mutation policy 和 promotion gate 仍由 `loom-runtime` 强制。任何候选晋升都必须继续经过 runtime boundary 和人工审批。
+
+## 遗忘与修剪原语
+
+`src/loom_evolve/retention.py` 提供可复用的 `RetentionPolicy`，用于需要持续自改进的
+规则/记忆存储。调用方提供 `RetentionEntry` 集合和当前时间；策略按 `max_age` 淘汰过期
+条目，再按最近使用时间（同值时按 key）确定性淘汰至 `max_entries`。标记为
+`constitutional=True` 的条目永不因过期或容量被删除；若受保护条目本身超出容量，结果以
+`capacity_exceeded=True` 明确报告，禁止静默破坏宪法层。该原语不修改本仓 append-only
+`Archive`，也不自动连接真实自改进循环；loom-agent 等调用方须显式消费并审计返回的
+`expired`/`evicted` 列表。

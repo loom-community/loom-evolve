@@ -47,6 +47,7 @@ from .proposer import (
 from .real_client import ModelReply, Sub2APIClient
 from .regularized_selector import RegularizedSelector, SelectionDecision, SelectionPolicy
 from .report import ExperimentReport
+from .retention import RetentionEntry, RetentionPolicy, RetentionResult
 
 
 def register(registry: ExtensionRegistry):
@@ -82,6 +83,9 @@ __all__ = [
     "ModelReply",
     "ProposalEngine",
     "RegularizedSelector",
+    "RetentionEntry",
+    "RetentionPolicy",
+    "RetentionResult",
     "RunBudget",
     "ScriptedModel",
     "SelectionDecision",
