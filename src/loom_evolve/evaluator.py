@@ -1,11 +1,13 @@
 """Deterministic cascade evaluation and M2 safety boundaries."""
 from __future__ import annotations
 
+import asyncio
 import json
 import math
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
+from time import monotonic
 from typing import Any, Protocol
 
 from loom.workflow import GateRejected as RuntimeGateRejected
@@ -129,8 +131,37 @@ class CascadeEvaluator:
         self.governor.hard_gate(static_valid=result.valid)
         return result
 
+    def _reservation_id(self, candidate: Candidate, task: EvaluationTask, seed: int,
+                        budget_phase: str, run_phase: str | None = None) -> str:
+        """Return one stable settlement key for a logical cascade run."""
+        arm = getattr(self.archive, "_arm", "")
+        scope = f":{arm}" if arm else ""
+        phase = run_phase or budget_phase
+        return (f"cascade:{candidate.candidate_id}:{phase}{scope}:"
+                f"{task.split}:{task.id}:{seed}")
+
+    def _record_run_status(self, candidate: Candidate, *, task: EvaluationTask, seed: int,
+                           usage: Usage, status: str) -> None:
+        """Persist one deterministic terminal evaluation row for this accounting key."""
+        self.archive.record_evaluation(
+            candidate.candidate_id, split=task.split, task_id=task.id, seed=seed,
+            success=False, score=0.0, tokens=usage.tokens, cost=usage.cost,
+            steps=usage.steps, wall_s=usage.wall_s, violations=[status],
+        )
+
+    def _settle(self, reservation_id: str, usage: Usage, *, status: str) -> None:
+        """Record terminal accounting without masking the run's original status."""
+        previous = self.governor.settlements.get(reservation_id)
+        if previous is not None and self.governor.settlement_status.get(reservation_id) != status:
+            raise GateRejected("run_already_settled")
+        try:
+            self.governor.settle_run(reservation_id, usage, status=status)
+        except GateRejected as exc:
+            self.governor.quarantine_run(reservation_id, f"settlement:{exc}")
+            raise
+
     def _run(self, candidate: Candidate, tasks: Sequence[EvaluationTask], seeds: Sequence[int], *,
-             budget_phase: str = "dev") -> Fitness:
+             budget_phase: str = "dev", run_phase: str | None = None) -> Fitness:
         successes = 0
         score_total = 0.0
         total = 0
@@ -139,9 +170,15 @@ class CascadeEvaluator:
         for task in tasks:
             for seed in seeds:
                 budget_id = candidate.candidate_id if budget_phase == "dev" else f"{candidate.candidate_id}:{budget_phase}"
+                reservation_id = self._reservation_id(
+                    candidate, task, seed, budget_phase, run_phase
+                )
+                settled_status = self.governor.settlement_status.get(reservation_id)
+                if settled_status not in (None, "completed", "checkpoint_reused"):
+                    raise GateRejected("run_already_settled")
                 checkpoint = self.archive.evaluation(
                     candidate.candidate_id, split=task.split, task_id=task.id, seed=seed
-                ) if self.resume else None
+                ) if (self.resume or settled_status is not None) else None
                 # Checkpoints are trusted only after their referenced journal is rechecked.
                 if checkpoint is not None:
                     if (checkpoint.get("journal_ref")
@@ -173,28 +210,94 @@ class CascadeEvaluator:
                             raise ValueError("invalid checkpoint value")
                     except (KeyError, TypeError, ValueError, json.JSONDecodeError) as exc:
                         raise GateRejected("checkpoint_invalid") from exc
-                    self.governor.reserve_run(budget_id, Usage(task_runs=1, model_calls=1))
-                    self.governor.hard_gate(
-                        policy_violations=len(violations),
-                        over_run_budget=self._over_run_budget(usage),
-                    )
-                    self.governor.record_run(budget_id, usage)
-                else:
+                    # A valid checkpoint is a settled run. Reuse an existing settlement when
+                    # the same evaluator is called twice; a fresh evaluator settles it once.
+                    if reservation_id not in self.governor.settlements:
+                        self.governor.reserve_run(
+                            budget_id, Usage(task_runs=1, model_calls=1),
+                            reservation_id=reservation_id,
+                        )
+                        try:
+                            self.governor.hard_gate(
+                                policy_violations=len(violations),
+                                over_run_budget=self._over_run_budget(usage),
+                            )
+                        except GateRejected:
+                            self._record_run_status(
+                                candidate, task=task, seed=seed, usage=usage,
+                                status="gate_rejected",
+                            )
+                            self._settle(
+                                reservation_id, usage, status="gate_rejected"
+                            )
+                            raise
+                        self._settle(
+                            reservation_id, usage, status="checkpoint_reused"
+                        )
+                elif reservation_id not in self.governor.settlements:
                     # Reserve before the external executor call: no over-cap call can escape the ledger.
-                    self.governor.reserve_run(budget_id, Usage(task_runs=1, model_calls=1))
-                    run = self.executor(candidate, task, seed, task.build_input(seed))
-                    if run.usage.model_calls == 0:
-                        run = TaskRun(run.output, Usage(**(run.usage.__dict__ | {"model_calls": 1})),
-                                      run.policy_violations, run.replay_consistent, run.journal_ref)
-                    over = self._over_run_budget(run.usage)
-                    self.governor.hard_gate(
-                        policy_violations=len(run.policy_violations), over_run_budget=over,
-                        replay_consistent=run.replay_consistent,
+                    self.governor.reserve_run(
+                        budget_id, Usage(task_runs=1, model_calls=1),
+                        reservation_id=reservation_id,
                     )
-                    self.governor.record_run(budget_id, run.usage)
-                    checked = task.check(run.output)
-                    success, score = bool(checked.success), float(checked.score)
-                    usage = run.usage
+                    started = monotonic()
+                    try:
+                        run = self.executor(candidate, task, seed, task.build_input(seed))
+                        usage = Usage(**run.usage.__dict__)
+                        if usage.task_runs == 0:
+                            usage.task_runs = 1
+                        if usage.model_calls == 0:
+                            usage.model_calls = 1
+                    except asyncio.CancelledError:
+                        usage = Usage(task_runs=1, model_calls=1,
+                                      wall_s=monotonic() - started)
+                        self._record_run_status(
+                            candidate, task=task, seed=seed, usage=usage,
+                            status="cancelled",
+                        )
+                        self._settle(reservation_id, usage, status="cancelled")
+                        raise
+                    except Exception:
+                        usage = Usage(task_runs=1, model_calls=1,
+                                      wall_s=monotonic() - started)
+                        self._record_run_status(
+                            candidate, task=task, seed=seed, usage=usage,
+                            status="failed",
+                        )
+                        self._settle(reservation_id, usage, status="failed")
+                        raise
+
+                    try:
+                        self.governor.hard_gate(
+                            policy_violations=len(run.policy_violations),
+                            over_run_budget=self._over_run_budget(usage),
+                            replay_consistent=run.replay_consistent,
+                        )
+                    except GateRejected:
+                        self._record_run_status(
+                            candidate, task=task, seed=seed, usage=usage,
+                            status="gate_rejected",
+                        )
+                        self._settle(reservation_id, usage, status="gate_rejected")
+                        raise
+
+                    try:
+                        checked = task.check(run.output)
+                        success, score = bool(checked.success), float(checked.score)
+                    except asyncio.CancelledError:
+                        self._record_run_status(
+                            candidate, task=task, seed=seed, usage=usage,
+                            status="cancelled",
+                        )
+                        self._settle(reservation_id, usage, status="cancelled")
+                        raise
+                    except Exception:
+                        self._record_run_status(
+                            candidate, task=task, seed=seed, usage=usage,
+                            status="checker_failed",
+                        )
+                        self._settle(reservation_id, usage, status="checker_failed")
+                        raise
                     violations = run.policy_violations
                     self.archive.record_evaluation(
                         candidate.candidate_id, split=task.split, task_id=task.id, seed=seed,
@@ -202,6 +305,9 @@ class CascadeEvaluator:
                         cost=usage.cost, steps=usage.steps, wall_s=usage.wall_s,
                         violations=list(violations), journal_ref=run.journal_ref,
                     )
+                    self._settle(reservation_id, usage, status="completed")
+                elif reservation_id in self.governor.settlements:
+                    raise GateRejected("run_already_settled")
                 successes += int(success)
                 score_total += score
                 total += 1
@@ -226,7 +332,9 @@ class CascadeEvaluator:
         for candidate in candidates:
             try:
                 self.validate(candidate)
-                screened.append(self._run(candidate, dev[: self.screen_count], [seed_pair[0]]))
+                screened.append(
+                    self._run(candidate, dev[: self.screen_count], [seed_pair[0]], run_phase="screen")
+                )
             except GateRejected as exc:
                 status = "rejected_static" if "static_validation" in str(exc) else "eliminated"
                 self.archive.record_status(self.governor.config.experiment_id, candidate, status)
@@ -235,7 +343,10 @@ class CascadeEvaluator:
                                                   fit.average_steps, fit.candidate.candidate_id))
         keep = keep[: (len(keep) + 1) // 2]
         full_tasks = dev[:self.full_dev_count] if self.full_dev_count is not None else dev
-        full = [self._run(item.candidate, full_tasks, list(seed_pair)) for item in keep]
+        full = [
+            self._run(item.candidate, full_tasks, list(seed_pair), run_phase="full")
+            for item in keep
+        ]
         front = pareto_front(full)
         validation = self.suite.tasks("validation")
         if self.validation_count is not None:

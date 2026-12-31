@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import asyncio
+import json
 from dataclasses import dataclass
 from types import SimpleNamespace
 
@@ -260,6 +262,40 @@ def test_hard_gate_policy_and_replay_before_score(tmp_path):
     evaluator, _ = cascade(tmp_path / "replay", lambda *args: TaskRun("ok", replay_consistent=False))
     with pytest.raises(GateRejected, match="replay_inconsistent"):
         evaluator._run(make_candidate(), [FakeTask("dev-1", "dev")], [1])
+
+
+@pytest.mark.parametrize("kind", ["failed", "cancelled", "checker_failed", "gate_rejected"])
+def test_terminal_cascade_outcomes_settle_and_archive_status(tmp_path, kind):
+    candidate = make_candidate(kind)
+    task = FakeTask("dev-terminal", "dev")
+
+    if kind == "failed":
+        def execute(*args):
+            raise RuntimeError("executor failed")
+    elif kind == "cancelled":
+        def execute(*args):
+            raise asyncio.CancelledError
+    elif kind == "checker_failed":
+        def execute(*args):
+            return TaskRun("ok")
+        @dataclass(frozen=True)
+        class CheckerFailureTask(FakeTask):
+            def check(self, output):
+                raise RuntimeError("checker failed")
+        task = CheckerFailureTask("dev-terminal", "dev")
+    else:
+        def execute(*args):
+            return TaskRun("ok", policy_violations=("write",))
+
+    evaluator, archive = cascade(tmp_path, execute)
+    with pytest.raises((RuntimeError, asyncio.CancelledError, GateRejected)):
+        evaluator._run(candidate, [task], [1])
+
+    reservation_id = evaluator._reservation_id(candidate, task, 1, "dev")
+    assert not evaluator.governor.reservations
+    assert evaluator.governor.settlement_status[reservation_id] == kind
+    row = archive.evaluation(candidate.candidate_id, split="dev", task_id=task.id, seed=1)
+    assert row is not None and json.loads(row["violations_json"]) == [kind]
 
 
 def test_partial_score_is_primary_fitness_metric(tmp_path):
