@@ -61,8 +61,11 @@ score_weight * score_delta
 ## 遗忘与修剪原语
 
 `src/loom_evolve/retention.py` 提供可复用的 `RetentionPolicy`，用于需要持续自改进的
-规则/记忆存储。调用方提供 `RetentionEntry` 集合和当前时间；策略按 `max_age` 淘汰过期
-条目，再按最近使用时间（同值时按 key）确定性淘汰至 `max_entries`。标记为
+规则/记忆存储。调用方提供 `RetentionEntry` 集合和当前时间；策略把时间戳规范化到 UTC
+后按真实经过时间（`now - created_at >= max_age`）淘汰过期条目，夏令时切换不偏移过期
+时刻，`timedelta.max`/`datetime.max` 等合法极值不会溢出；再按最近使用时间（同值时按
+key）确定性淘汰至 `max_entries`。`retained`/`evicted` 按（最近使用 UTC 时刻, key）
+排序、`expired` 按 key 排序，输出与输入迭代顺序无关。标记为
 `constitutional=True` 的条目永不因过期或容量被删除；若受保护条目本身超出容量，结果以
 `capacity_exceeded=True` 明确报告，禁止静默破坏宪法层。该原语不修改本仓 append-only
 `Archive`，也不自动连接真实自改进循环；loom-agent 等调用方须显式消费并审计返回的

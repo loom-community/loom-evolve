@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- R7 fix: `RetentionPolicy` expiry and eviction now compare elapsed time between UTC
+  instants (DST-safe; `timedelta.max`/`datetime.max` extremes no longer overflow),
+  `retained`/`expired` outputs are deterministic regardless of input iteration order,
+  and explicitly falsy `now`/`last_used_at` values are honored via `is None` checks;
+  10 new zero-key regression tests.
 - R2: task-cluster sensitivity analysis (`experiment_stats.cluster_sensitivity`) recomputes the
   paired difference and CI per task category and reports `verdict="uncertain"` when a stratum
   flips the pooled direction; `compare_arms(clusters=...)` accepts `task_id`→category labels and

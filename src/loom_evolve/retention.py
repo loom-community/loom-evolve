@@ -59,14 +59,19 @@ class RetentionPolicy:
     ) -> RetentionResult:
         """Return a bounded view, preserving constitutional entries exactly.
 
-        Expiration uses ``created_at`` and capacity eviction uses the least
-        recently used timestamp, falling back to ``created_at``. Ties use the
-        entry key for deterministic results. Protected entries may cause
-        ``capacity_exceeded`` when they alone exceed ``max_entries``; they are
-        never silently removed.
+        Expiration compares elapsed time between UTC instants
+        (``now - created_at >= max_age``), so daylight-saving transitions never
+        shift expiry and extreme ``timedelta``/``datetime`` values cannot
+        overflow. Capacity eviction uses the least recently used UTC instant,
+        falling back to ``created_at``. ``retained`` and ``evicted`` are ordered
+        by that same (last-used instant, key) order and ``expired`` by key, so
+        every output is deterministic regardless of input iteration order.
+        Protected entries may cause ``capacity_exceeded`` when they alone
+        exceed ``max_entries``; they are never silently removed.
         """
-        current = now or datetime.now(UTC)
+        current = now if now is not None else datetime.now(UTC)
         _require_aware(current)
+        current_utc = current.astimezone(UTC)
         records = tuple(entries)
         seen: set[str] = set()
         for record in records:
@@ -82,7 +87,7 @@ class RetentionPolicy:
         for record in records:
             is_expired = (
                 self.max_age is not None
-                and record.created_at + self.max_age <= current
+                and current_utc - record.created_at.astimezone(UTC) >= self.max_age
             )
             if is_expired and not record.constitutional:
                 expired.append(record.key)
@@ -90,19 +95,23 @@ class RetentionPolicy:
                 live.append(record)
 
         remove_count = max(0, len(live) - self.max_entries)
-        candidates = sorted(
-            (record for record in live if not record.constitutional),
-            key=lambda record: (record.last_used_at or record.created_at, record.key),
-        )
-        evicted_keys = {record.key for record in candidates[:remove_count]}
+        ordered = sorted(live, key=_retention_order)
+        candidates = [record for record in ordered if not record.constitutional]
         evicted = tuple(record.key for record in candidates[:remove_count])
-        retained = tuple(record for record in live if record.key not in evicted_keys)
+        evicted_keys = set(evicted)
+        retained = tuple(record for record in ordered if record.key not in evicted_keys)
         return RetentionResult(
             retained=retained,
-            expired=tuple(expired),
+            expired=tuple(sorted(expired)),
             evicted=evicted,
             capacity_exceeded=len(retained) > self.max_entries,
         )
+
+
+def _retention_order(record: RetentionEntry) -> tuple[datetime, str]:
+    """Order by the effective last-used UTC instant, then by key."""
+    stamp = record.last_used_at if record.last_used_at is not None else record.created_at
+    return (stamp.astimezone(UTC), record.key)
 
 
 def _require_aware(timestamp: datetime) -> None:

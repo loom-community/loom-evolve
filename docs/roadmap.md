@@ -80,6 +80,9 @@
   支持 `max_entries`、可选 `max_age`、最近使用顺序淘汰和 `constitutional=True` 保护；5 项
   零 key 测试覆盖过期、容量、稳定 tie-break、宪法条目与参数校验。它不修改 append-only archive，
   也不声称已接入 loom-agent 持久化循环。
+- 修复（2027-01-01）：retention 过期与淘汰改为 UTC 真实经过时间（夏令时切换不偏移、
+  `timedelta.max`/`datetime.max` 极值不溢出），`retained`/`expired` 输出与输入迭代顺序无关，
+  `now`/`last_used_at` 显式 `is None` 判空；retention 零 key 测试增至 15 项。
 
 ### R8（后续）loom-agent 应用层循环
 - 在 loom-agent 用本引擎 + 其治理内核搭反思/固化循环；默认关闭、用户 opt-in、用户数据隔离、
