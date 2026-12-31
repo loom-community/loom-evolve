@@ -40,7 +40,9 @@
   接受 task_id→category 标签，未提供标签时如实输出 `cluster_sensitivity=None`。
 - 进展（2027-01-01）：新增 `experiment_stats.cluster_bootstrap`，以完整类别簇有放回重采样并保留
   簇内全部 run，`cluster_sensitivity` 同时报告分层结果与簇级 CI、簇数和样本量；主判据仍是逐 run
-  配对 bootstrap，真实实验待跑。
+  配对 bootstrap，真实实验待跑。同日按审查修复：非有限分数 fail-closed 抛 `ValueError`；簇标签
+  与簇内差值采样前规范化排序，等价行重排结果不变；上分位索引改为 `ceil(0.975*iterations)-1`，
+  小 iterations 不再取到最小值。`paired_bootstrap` 与预注册判据未动。
 
 ### R3（高）任务区分度治理（修 R2 校准失败）—— 分类器已实现（阈值待真实数据复核）
 - 借鉴 GEPA-Curator：把任务分 Easy/Optimizable/Impossible/Flaky，剔除 Impossible/Flaky。

@@ -120,6 +120,12 @@ CI95 下界 > 0。
 - 2026-12-31：分层敏感性实现落地（`experiment_stats.cluster_sensitivity` /
   `compare_arms(clusters=...)`）；2027-01-01 补充完整 task-cluster bootstrap。
   判据、预算、任务集、seed、价格口径均未改动，协议仍为草案 v0，未跑真实实验。
+- 2027-01-01：明确 `cluster_bootstrap` 输入契约（审查后修复，仅辅助敏感性工具）：
+  left/right 分数须有限，NaN/inf fail-closed 抛 `ValueError`，不产出 CI；簇标签与簇内
+  差值采样前规范化排序，等价配对的行重排不改变结果；CI95 取 0 起顺序统计量
+  `floor(0.025*iterations)` 与 `ceil(0.975*iterations)-1`，任意 `iterations>=1`
+  保证下界≤上界（0.975*iterations 为整数时与旧索引一致）。`paired_bootstrap`
+  主判据口径不变。
 - majority-vote 的 voted score 取均值是设计选择而非唯一合理口径；换口径须
   版本化记录。
 - 确定性测试只验证记账/隔离/门禁语义，不验证任何真实模型行为；零 key 测试

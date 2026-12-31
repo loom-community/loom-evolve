@@ -7,6 +7,11 @@
   flips the pooled direction; `compare_arms(clusters=...)` accepts `task_id`→category labels and
   records `cluster_sensitivity=None` when they are absent. Added paired whole-task-cluster
   percentile bootstrap (`cluster_bootstrap`) alongside stratified recomputation; no real-model run.
+  Hardened `cluster_bootstrap` after review: non-finite scores fail closed with `ValueError`,
+  cluster labels and within-cluster differences are canonicalized before sampling so equivalent
+  row permutations give identical results, and the upper CI order statistic is
+  `ceil(0.975 * iterations) - 1` so any `iterations >= 1` keeps lower <= upper;
+  `paired_bootstrap` and the pre-registered criteria are unchanged.
 - R7: `ExperimentConfig.selection_mode="regularized"` opt-in integration with
   `EvolutionExperiment`; the default Pareto loop remains unchanged, and regularized
   selection stays a pure experiment decision without promotion or deployment authority.

@@ -1,3 +1,4 @@
+import math
 import random
 
 
@@ -25,6 +26,13 @@ def cluster_bootstrap(left, right, clusters, iterations=10000, seed=2026):
     Each draw samples the observed clusters with replacement and includes every
     run in each selected cluster. This preserves within-cluster dependence,
     unlike the per-run bootstrap used by :func:`paired_bootstrap`.
+
+    Scores must be finite; NaN or infinite inputs raise ``ValueError`` rather
+    than yield a CI. Cluster labels and within-cluster differences are sorted
+    before sampling, so permuting equivalent paired rows leaves the result
+    unchanged. ``ci95`` uses the 0-based order statistics
+    ``floor(0.025 * iterations)`` and ``ceil(0.975 * iterations) - 1``, which
+    keeps lower <= upper for every ``iterations >= 1``.
     """
     if not left or len(left) != len(right):
         raise ValueError("unpaired samples")
@@ -32,10 +40,15 @@ def cluster_bootstrap(left, right, clusters, iterations=10000, seed=2026):
         raise ValueError("unpaired clusters")
     if isinstance(iterations, bool) or not isinstance(iterations, int) or iterations < 1:
         raise ValueError("iterations must be at least 1")
+    if not all(math.isfinite(value) for value in left) or not all(
+        math.isfinite(value) for value in right
+    ):
+        raise ValueError("scores must be finite")
 
     grouped = {}
     for index, label in enumerate(clusters):
         grouped.setdefault(label, []).append(left[index] - right[index])
+    grouped = {label: sorted(grouped[label]) for label in sorted(grouped)}
     labels = list(grouped)
     differences = [difference for values in grouped.values() for difference in values]
     rng = random.Random(seed)
@@ -47,7 +60,7 @@ def cluster_bootstrap(left, right, clusters, iterations=10000, seed=2026):
     draws.sort()
     return {
         "difference": sum(differences) / len(differences),
-        "ci95": [draws[int(iterations * 0.025)], draws[int(iterations * 0.975) - 1]],
+        "ci95": [draws[int(iterations * 0.025)], draws[math.ceil(iterations * 0.975) - 1]],
         "iterations": iterations,
         "seed": seed,
         "cluster_count": len(labels),
