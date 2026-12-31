@@ -34,8 +34,11 @@
 - 背景：本仓 M4 的 retry_vote 已追平 best-seed 基线（18/30），与外部"简单基线追平进化"一致。
 - 进展（2026-12-26）：`baselines.py` 五臂（placebo/best-of-N/majority-vote/IID/单步）+ `compare_arms`
   等成本对照；全部走共享记账与 boundary 提交路径，arm 标签隔离重复评估。10 项确定性测试。
-  预注册协议草案 `docs/protocols/r2-baselines-preregistration.md`（DRAFT，未跑真实实验；
-  task-cluster 敏感性列为 runner 必做项，尚未实现）。
+  预注册协议草案 `docs/protocols/r2-baselines-preregistration.md`（DRAFT，未跑真实实验）。
+- 进展（2026-12-31）：task-cluster 敏感性已实现——`experiment_stats.cluster_sensitivity`
+  按类别分层重算配对差值/CI，方向翻转输出 `verdict="uncertain"`；`compare_arms(clusters=...)`
+  接受 task_id→category 标签，未提供标签时如实输出 `cluster_sensitivity=None`。
+  仍非聚类重采样，真实实验待跑。
 
 ### R3（高）任务区分度治理（修 R2 校准失败）—— 分类器已实现（阈值待真实数据复核）
 - 借鉴 GEPA-Curator：把任务分 Easy/Optimizable/Impossible/Flaky，剔除 Impossible/Flaky。

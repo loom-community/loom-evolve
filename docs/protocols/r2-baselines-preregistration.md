@@ -70,8 +70,11 @@ CI95 下界 > 0。
 附加要求：
 
 - **task-cluster 敏感性**：按任务类别（extraction/tool/repair）分层重算配对
-  差值；若结论方向随分层翻转，判为不确定，不得报阳性。当前
-  `paired_bootstrap` 未内置聚类重采样，须由 runner 补分层分析并如实标注。
+  差值；若结论方向随分层翻转，判为不确定，不得报阳性。实现为
+  `experiment_stats.cluster_sensitivity`（`compare_arms(clusters=...)` 传入
+  task_id→category 标签）：逐层重算配对差值与 CI，方向与合并差值相反的层记入
+  `flipped_clusters`，`verdict="uncertain"`。仍非聚类重采样；runner 须提供类别
+  标签并如实标注，未提供时 `cluster_sensitivity=None`，不得据此报阳性。
 - **placebo 校验**：placebo 臂相对父代不得出现结构性增益；若 placebo 显著
   "提升"，说明评估噪声/harness 缺陷主导，先修 harness 再下结论。
 - 违反宪法层 ≥3 次即停（沿用现行门禁）；任何臂的违规都计入同一计数。
@@ -109,7 +112,11 @@ CI95 下界 > 0。
   加统计要求，其检验力（power）未经真实数据校准，样本量下 CI 可能宽到无法
   区分任何臂。
 - `paired_bootstrap` 是逐 run 配对 percentile bootstrap，未做 task-cluster
-  重采样；分层敏感性须 runner 另行实现，本文只作强制要求。
+  重采样；`cluster_sensitivity` 只做分层重算（每层内部仍是逐 run 重采样），
+  层内样本量小时 CI 可能退化，runner 须连同各层 `runs` 一并报告。
+- 2026-12-31：分层敏感性实现落地（`experiment_stats.cluster_sensitivity` /
+  `compare_arms(clusters=...)`）；判据、预算、任务集、seed、价格口径均未改动，
+  协议仍为草案 v0，未跑真实实验。
 - majority-vote 的 voted score 取均值是设计选择而非唯一合理口径；换口径须
   版本化记录。
 - 确定性测试只验证记账/隔离/门禁语义，不验证任何真实模型行为；零 key 测试
