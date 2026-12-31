@@ -19,17 +19,53 @@ def paired_bootstrap(left, right, iterations=10000, seed=2026):
     }
 
 
+def cluster_bootstrap(left, right, clusters, iterations=10000, seed=2026):
+    """Bootstrap paired differences by resampling complete task clusters.
+
+    Each draw samples the observed clusters with replacement and includes every
+    run in each selected cluster. This preserves within-cluster dependence,
+    unlike the per-run bootstrap used by :func:`paired_bootstrap`.
+    """
+    if not left or len(left) != len(right):
+        raise ValueError("unpaired samples")
+    if len(clusters) != len(left):
+        raise ValueError("unpaired clusters")
+    if isinstance(iterations, bool) or not isinstance(iterations, int) or iterations < 1:
+        raise ValueError("iterations must be at least 1")
+
+    grouped = {}
+    for index, label in enumerate(clusters):
+        grouped.setdefault(label, []).append(left[index] - right[index])
+    labels = list(grouped)
+    differences = [difference for values in grouped.values() for difference in values]
+    rng = random.Random(seed)
+    draws = []
+    for _ in range(iterations):
+        sampled = [labels[rng.randrange(len(labels))] for _ in labels]
+        values = [difference for label in sampled for difference in grouped[label]]
+        draws.append(sum(values) / len(values))
+    draws.sort()
+    return {
+        "difference": sum(differences) / len(differences),
+        "ci95": [draws[int(iterations * 0.025)], draws[int(iterations * 0.975) - 1]],
+        "iterations": iterations,
+        "seed": seed,
+        "cluster_count": len(labels),
+        "cluster_sizes": {label: len(grouped[label]) for label in labels},
+        "method": "paired task-cluster percentile bootstrap",
+    }
+
+
 def cluster_sensitivity(left, right, clusters, iterations=10000, seed=2026):
     """Stratified paired recomputation required by the R2 pre-registration (§3).
 
     ``clusters`` labels each paired run with its task category. A stratum whose
     difference points against the pooled difference makes the verdict
-    ``uncertain``; a zero difference carries no direction. This is stratified
-    recomputation, not cluster resampling.
+    ``uncertain``; a zero difference carries no direction. ``cluster_bootstrap``
+    supplies the separate paired whole-cluster resampling result.
     """
     pooled = paired_bootstrap(left, right, iterations=iterations, seed=seed)["difference"]
-    if len(clusters) != len(left):
-        raise ValueError("unpaired clusters")
+    cluster_result = cluster_bootstrap(left, right, clusters, iterations=iterations, seed=seed)
     strata = {}
     for label in dict.fromkeys(clusters):
         indices = [index for index, item in enumerate(clusters) if item == label]
@@ -46,5 +82,6 @@ def cluster_sensitivity(left, right, clusters, iterations=10000, seed=2026):
         "clusters": strata,
         "flipped_clusters": flipped,
         "verdict": "uncertain" if flipped else "consistent",
-        "method": "stratified paired percentile bootstrap; cluster resampling not performed",
+        "cluster_bootstrap": cluster_result,
+        "method": "stratified sensitivity and paired task-cluster bootstrap",
     }

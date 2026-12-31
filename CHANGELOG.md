@@ -5,8 +5,8 @@
 - R2: task-cluster sensitivity analysis (`experiment_stats.cluster_sensitivity`) recomputes the
   paired difference and CI per task category and reports `verdict="uncertain"` when a stratum
   flips the pooled direction; `compare_arms(clusters=...)` accepts `task_id`→category labels and
-  records `cluster_sensitivity=None` when they are absent. Stratified recomputation, not cluster
-  resampling; no real-model run.
+  records `cluster_sensitivity=None` when they are absent. Added paired whole-task-cluster
+  percentile bootstrap (`cluster_bootstrap`) alongside stratified recomputation; no real-model run.
 - R7: `ExperimentConfig.selection_mode="regularized"` opt-in integration with
   `EvolutionExperiment`; the default Pareto loop remains unchanged, and regularized
   selection stays a pure experiment decision without promotion or deployment authority.
