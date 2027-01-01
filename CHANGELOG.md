@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- R1 fix: `static_validate` now also reads agent-node prompt text from `config["task"]`
+  (`$const` / `$template`), the field `apply_patch(set_prompt)` writes for agent nodes.
+  Previously only `config["prompt"]` was inspected, so an agent candidate could carry a
+  sealed marker or a forbidden instruction through static validation with zero
+  constitutional violations and still reach the executor; agent task text now also counts
+  toward the 12,000-character prompt limit. 12 new zero-key regression tests. The runtime-side
+  `SpecBoundary` check reached via `GovernedBoundary` still has the same gap; that belongs to
+  loom-runtime and is not changed here.
 - R7 fix: `RetentionPolicy` expiry and eviction now compare elapsed time between UTC
   instants (DST-safe; `timedelta.max`/`datetime.max` extremes no longer overflow),
   `retained`/`expired` outputs are deterministic regardless of input iteration order,
