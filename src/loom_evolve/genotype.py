@@ -183,6 +183,13 @@ def _prompts_and_tools(spec: WorkflowSpec) -> tuple[list[str], list[str]]:
         elif prompt:
             prompts.append(str(prompt))
         if node.type == "agent":
+            # apply_patch stores an agent prompt in config["task"], so its literal text
+            # must reach the same gates as an llm prompt. Ref-only tasks carry no text.
+            task = config.get("task")
+            if isinstance(task, dict):
+                for key in ("$const", "$template"):
+                    if key in task:
+                        prompts.append(str(task[key]))
             tools.extend(config.get("tools", []))
         if node.type == "skill" and config.get("tool"):
             tools.append(config["tool"])
