@@ -4,11 +4,13 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+from collections.abc import Iterator
+from contextlib import suppress
 from dataclasses import dataclass, field
 from typing import Annotated, Any, Literal
 
 from loom.workflow import EdgeSpec, NodeBase, WorkflowSpec, canonical_json
-from pydantic import BaseModel, ConfigDict, Field, TypeAdapter
+from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError
 
 
 class _Op(BaseModel):
@@ -172,10 +174,29 @@ def apply_patch(spec: WorkflowSpec, harness: dict[str, Any], operations: list[Pa
     return WorkflowSpec.model_validate(data), result_harness
 
 
+def _nodes_deep(spec: WorkflowSpec) -> Iterator[NodeBase]:
+    """Yield every node, descending into subworkflow ``spec_ref`` child specs.
+
+    Iterative so deep nesting cannot exhaust the recursion limit. A child dict that
+    is not a valid WorkflowSpec is skipped: the runtime refuses to execute it.
+    """
+    pending = [spec]
+    while pending:
+        current = pending.pop()
+        yield from current.nodes
+        for node in current.nodes:
+            if node.type != "subworkflow" or not isinstance(node.config, dict):
+                continue
+            child = node.config.get("spec_ref")
+            if isinstance(child, dict):
+                with suppress(ValidationError):
+                    pending.append(WorkflowSpec.model_validate(child))
+
+
 def _prompts_and_tools(spec: WorkflowSpec) -> tuple[list[str], list[str]]:
     prompts: list[str] = []
     tools: list[str] = []
-    for node in spec.nodes:
+    for node in _nodes_deep(spec):
         config = node.config if isinstance(node.config, dict) else {}
         prompt = config.get("prompt", "")
         if isinstance(prompt, dict):
