@@ -2,6 +2,27 @@
 
 ## Unreleased
 
+- R1 fix (inputs path): `static_validate` now scans literal prompt text carried by
+  `node.inputs` — llm `inputs["prompt"]` (`$const` dict `user` / plain str, `$template`)
+  and agent `inputs["task"]` (`$const` str, `$template`, `$const` dict) — for sealed
+  markers and forbidden instructions, counting it toward the 12,000-character prompt
+  limit. `runner._execute` merges `resolve_ref(node.inputs)` into `config` before reading
+  `config["prompt"]` / `config["task"]`, so this literal text reaches the model/agent even
+  though it is not in `config`; `_prompts_and_tools` previously read only `config`, so an
+  inputs-resolved sealed marker passed static validation with zero constitutional
+  violations and still reached the model. Same matcher and reachability rule as the
+  reference-identifier fix below. Proven-unreachable inputs surfaces are pinned, not
+  scanned: the `"system"` key of an inputs `$const` dict prompt (runtime reads only
+  `prompt.get("user")`), `$artifact` (empty prompt), and `$state`/`$node` reference names
+  (data flow). Conclusions are tagged by loom-runtime version: the llm inputs gap and fix
+  apply to both 0.0.13 and loom main; agent `$const` dict tasks reach under loom main
+  (PR #9) and are a conservative over-scan under 0.0.13; nested child prompts reach under
+  loom main (PR #8) but are scanned fail-closed regardless. Recorded negative result: under
+  loom main an agent `$artifact` task serializes the artifact dict (incl. name) into the
+  agent prompt — a version-dependent residual risk noted for follow-up, not changed here.
+  Evidence and classification: `docs/protocols/static-prompt-gate-surfaces.md`,
+  `tests/test_inputs_prompt_validation.py`.
+
 - R1 fix: `static_validate` now scans the agent-node `config["task"]` `$state` reference
   name for sealed markers and forbidden instructions (and counts it toward the
   12,000-character prompt limit). Zero-key runtime tracing through `loom.workflow.Runner`

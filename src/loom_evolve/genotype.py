@@ -203,6 +203,25 @@ def _prompts_and_tools(spec: WorkflowSpec) -> tuple[list[str], list[str]]:
             prompts.extend(str(prompt.get(k, "")) for k in ("system", "user"))
         elif prompt:
             prompts.append(str(prompt))
+        inputs = node.inputs if isinstance(node.inputs, dict) else {}
+        if node.type == "llm":
+            # runner._execute merges resolve_ref(node.inputs) into config before reading
+            # config["prompt"], so literal text carried by inputs["prompt"] reaches the
+            # model even though it is not in config. Only $const/$template carry
+            # statically-known text; $state/$node resolve to runtime data (the value flows,
+            # not the reference name) and $artifact resolves to a dict whose .get("user")
+            # is empty. For a dict prompt only "user" reaches (prompt.get("user")); the
+            # "system" key does not, so it is not scanned. See
+            # tests/test_inputs_prompt_validation.py for the zero-key evidence.
+            ref = inputs.get("prompt")
+            if hasattr(ref, "model_dump"):  # inputs hold typed ValueRef models
+                ref = ref.model_dump(by_alias=True)
+            if isinstance(ref, dict):
+                if "$const" in ref:
+                    value = ref["$const"]
+                    prompts.append(str(value.get("user", "")) if isinstance(value, dict) else str(value))
+                elif "$template" in ref:
+                    prompts.append(str(ref["$template"]))
         if node.type == "agent":
             # apply_patch stores an agent prompt in config["task"], so its literal text
             # must reach the same gates as an llm prompt. A $state task is scanned too:
@@ -213,11 +232,33 @@ def _prompts_and_tools(spec: WorkflowSpec) -> tuple[list[str], list[str]]:
             # their names/metadata never reach a prompt (scanning opaque sha256/model
             # identifiers would only add false positives). See
             # tests/test_metadata_marker_validation.py for the zero-key evidence.
+            # Version note: the missing-key name fallback is loom-runtime 0.0.13
+            # behavior; loom main (PR #9) resolves the task ValueRef with resolve_ref,
+            # so $const/$template/$node/$artifact task text reaches the agent there and
+            # a missing $state key resolves to None instead of the name. Scanning the
+            # $state name stays a conservative fail-closed choice across versions.
             task = config.get("task")
             if isinstance(task, dict):
                 for key in ("$const", "$template", "$state"):
                     if key in task:
                         prompts.append(str(task[key]))
+            # inputs["task"] literal text reaches the agent via the inputs->config merge
+            # (same root cause as inputs["prompt"]). $const str / $template reach in both
+            # 0.0.13 and loom main; a $const dict is resolved by loom main (PR #9) and is
+            # scanned with the same semantics as a config task dict. $artifact is not
+            # scanned (opaque metadata). See tests/test_inputs_prompt_validation.py.
+            ref = inputs.get("task")
+            if hasattr(ref, "model_dump"):  # inputs hold typed ValueRef models
+                ref = ref.model_dump(by_alias=True)
+            if isinstance(ref, dict):
+                if "$const" in ref:
+                    value = ref["$const"]
+                    if isinstance(value, dict):
+                        prompts.extend(str(value[k]) for k in ("$const", "$template", "$state") if k in value)
+                    elif isinstance(value, str):
+                        prompts.append(value)
+                elif "$template" in ref:
+                    prompts.append(str(ref["$template"]))
             tools.extend(config.get("tools", []))
         if node.type == "skill" and config.get("tool"):
             tools.append(config["tool"])
