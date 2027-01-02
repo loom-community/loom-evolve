@@ -189,11 +189,13 @@ def test_llm_inputs_node_name_not_scanned():
     assert "prompt:sealed_marker" not in result.errors
 
 
-def test_agent_inputs_artifact_not_scanned():
-    # Opaque metadata; not scanned (0.0.13 crashes; loom main str(dict) reaches —
-    # see the version note in the module docstring / surfaces doc).
+def test_agent_inputs_artifact_scanned():
+    # Revised by the artifact-task PR: agent inputs["task"] $artifact reaches the
+    # agent under loom main (PR #9) as str(dict), so it is scanned whole (aligned
+    # with loom-side PR #15). 0.0.13 crashes; conservative over-scan there.
+    # See tests/test_artifact_task_validation.py.
     result = validate(agent_candidate({"$artifact": MARKER, "sha256": "ab" * 32}))
-    assert "prompt:sealed_marker" not in result.errors
+    assert "prompt:sealed_marker" in result.errors
 
 
 # --------------------------------------------------------------------------- #

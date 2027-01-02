@@ -15,12 +15,22 @@ The rule, shared with the loom-runtime side:
 > instead of being scanned. A surface that cannot be decided with zero-key means
 > is reported as undetermined, not guessed.
 
+The **scan granularity is the actual text that reaches the prompt** (aligned with
+loom-side PR #15). When a reference resolves to a dict that is `str()`-ed into the
+prompt, the whole serialized text is scanned — not a cherry-picked field. False
+positives are avoided by scanning only what reaches, not by scanning less: a clean
+64-char hex `sha256` and an ordinary artifact name contain no sealed marker or
+forbidden phrase, so they pass even though they are part of the scanned text.
+
 Reachability was measured with zero key and no network: recording fake `llm` /
 `agent` capabilities were registered and each surface was run through
 `loom.workflow.Runner` exactly as `runner_adapter.RunnerAdapter` runs it
 (`Runner(spec, registry=...).run(...)`). The recorded prompt/task strings are the
-evidence. `tests/test_metadata_marker_validation.py` (reference identifiers) and
-`tests/test_inputs_prompt_validation.py` (inputs literal text) pin every
+evidence. loom-main-only behavior (PR #9 agent task resolution) is reproduced
+faithfully from source with the real `resolve_ref` + a recording agent and labeled
+as such. `tests/test_metadata_marker_validation.py` (reference identifiers),
+`tests/test_inputs_prompt_validation.py` (inputs literal text), and
+`tests/test_artifact_task_validation.py` (artifact task granularity) pin every
 conclusion below as an executable test.
 
 ## Version applicability (read first)
@@ -55,12 +65,15 @@ apply to both versions unchanged.
 | **llm `inputs["prompt"]` `$const` (dict `user` / plain str) and `$template` text** | `runner._execute` merges `resolve_ref(node.inputs)` into `config` before reading `config["prompt"]`, so this literal text reaches the model even though it is not in `config`. For a dict prompt only `"user"` is read.                                                                              | both                                                                               |
 | **agent `inputs["task"]` `$const` str / `$template` text**                         | same inputs→config merge; the resolved str task reaches the agent via `state.get(task, task)` (0.0.13) / `resolve_ref` (loom main).                                                                                                                                                                  | both                                                                               |
 | **agent `inputs["task"]` `$const` dict (inner `$const`/`$template`/`$state`)**     | scanned with the same semantics as a config task dict.                                                                                                                                                                                                                                               | reaches in loom main (PR #9); conservative over-scan in 0.0.13 (dict task crashes) |
+| **agent `config["task"]` `$artifact` (whole serialized dict)**                     | loom main (PR #9): `resolve_ref($artifact)` returns the raw dict, `value.run(str(task))` serializes the WHOLE dict (name/media_type/sha256) into the agent prompt. Scan `str(task)` whole, matching loom PR #15. A clean digest/name has no marker/forbidden phrase → no false positive.             | reaches in loom main (PR #9); conservative over-scan in 0.0.13 (dict task crashes) |
+| **agent `inputs["task"]` `$artifact` (whole serialized dict)**                     | same inputs→config merge, then the loom-main agent path serializes the artifact dict into the prompt. Scan `str(ref)` whole.                                                                                                                                                                         | reaches in loom main (PR #9); conservative over-scan in 0.0.13                     |
 
-The inputs surfaces are what this change adds. They are scanned for sealed markers
-and forbidden instructions with the **same matcher** as config prompt text, and
-they count toward the 12,000-character prompt limit. The inputs ref is a typed
-`ValueRef` model, normalized with `model_dump(by_alias=True)` exactly as
-`resolve_ref` does, so both typed refs and raw dicts are handled.
+The inputs surfaces and the agent `$artifact` task granularity are what the recent
+changes add. They are scanned for sealed markers and forbidden instructions with
+the **same matcher** as config prompt text, and they count toward the
+12,000-character prompt limit. The inputs ref is a typed `ValueRef` model,
+normalized with `model_dump(by_alias=True)` exactly as `resolve_ref` does, so both
+typed refs and raw dicts are handled.
 
 Note on `$const` / `$template` agent tasks (config or inputs dict): through the
 built-in 0.0.13 runner these terminate with `TypeError` (the dict is unhashable as
@@ -70,14 +83,14 @@ would receive; the gate is executor-agnostic and fail-closed.
 
 ### Not scanned — proven unreachable (pinned by evidence + test)
 
-| Surface                                                         | Why it cannot reach a prompt                                                                                                                                                                                                   | Versions                                                          |
-| --------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------- |
-| llm `config["model"]["name"]`                                   | A capability-lookup key only (`_capability_name` → `registry.get(name, "llm")`). An unregistered name returns `{"error": {"code": "unregistered_capability", ...}}`; no `ModelRequest` is built. Recorded llm prompts == `[]`. | both                                                              |
-| llm `inputs["prompt"]` `$const` dict `"system"` key (no `user`) | runtime reads only `prompt.get("user", "")`; a dict with only `"system"` yields `""`. Recorded llm prompt == `""`. Scanning `"system"` would be a false positive.                                                              | both                                                              |
-| llm `inputs["prompt"]` `$artifact`                              | resolves to the raw artifact dict whose `.get("user", "")` is `""`; prompt is `""`.                                                                                                                                            | both                                                              |
-| llm `inputs["prompt"]` `$state` / `$node` reference **names**   | the name is a lookup key; only the resolved **value** flows to the prompt (data flow, not statically scannable). The name itself never reaches.                                                                                | both                                                              |
-| agent `config["task"]` `$node` reference                        | 0.0.13: dict reaches `state.get(dict)` → `TypeError`, agent never invoked. loom main: resolves to the node output (data flow); the reference name still does not reach as text.                                                | name unreachable in both                                          |
-| `$artifact.media_type`, `$artifact.sha256`                      | opaque metadata; never substituted into llm prompt text. Scanning a 64-char hex digest or MIME type would only risk false positives.                                                                                           | both (but see negative result below for the loom-main agent path) |
+| Surface                                                               | Why it cannot reach a prompt                                                                                                                                                                                                                                                                                                                                                    | Versions                 |
+| --------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------ |
+| llm `config["model"]["name"]`                                         | A capability-lookup key only (`_capability_name` → `registry.get(name, "llm")`). An unregistered name returns `{"error": {"code": "unregistered_capability", ...}}`; no `ModelRequest` is built. Recorded llm prompts == `[]`.                                                                                                                                                  | both                     |
+| llm `inputs["prompt"]` `$const` dict `"system"` key (no `user`)       | runtime reads only `prompt.get("user", "")`; a dict with only `"system"` yields `""`. Recorded llm prompt == `""`. Scanning `"system"` would be a false positive.                                                                                                                                                                                                               | both                     |
+| llm `inputs["prompt"]` `$artifact`                                    | resolves to the raw artifact dict whose `.get("user", "")` is `""`; prompt is `""`.                                                                                                                                                                                                                                                                                             | both                     |
+| llm `inputs["prompt"]` `$state` / `$node` reference **names**         | the name is a lookup key; only the resolved **value** flows to the prompt (data flow, not statically scannable). The name itself never reaches.                                                                                                                                                                                                                                 | both                     |
+| agent `config["task"]` `$node` reference                              | 0.0.13: dict reaches `state.get(dict)` → `TypeError`, agent never invoked. loom main: resolves to the node output (data flow); the reference name still does not reach as text.                                                                                                                                                                                                 | name unreachable in both |
+| `$artifact.media_type`, `$artifact.sha256` **in the llm prompt slot** | opaque metadata; never substituted into llm prompt text (the llm `$artifact` prompt resolves to a dict whose `.get("user","")` is `""`). Not scanned as a separate target. (In the **agent task** slot the whole artifact dict — digest included — _is_ scanned as `str(task)` because it reaches the agent; a clean digest produces no false positive. See the Scanned table.) | both                     |
 
 ### Already fail-closed — no change needed (pinned)
 
@@ -87,12 +100,22 @@ would receive; the gate is executor-agnostic and fail-closed.
 
 ## False-positive avoidance
 
-Opaque identifiers are deliberately **not** scanned: `model.name`, artifact
-`sha256`, and `media_type` are lookup keys / metadata, not llm prompt text. Clean
-reference names (`input.question`, `answer`) and clean inputs literal text pass the
-gate; only text that actually contains a sealed marker or a forbidden phrase is
-rejected, using the same matcher as prompt text. The `"system"` key of an inputs
-`$const` dict prompt is not scanned because it provably does not reach the model.
+False positives are avoided by scanning **only the text that actually reaches a
+prompt**, at the granularity that reaches — not by scanning less. Opaque identifiers
+that provably do not reach a prompt are not scanned as separate targets:
+`model.name` (capability lookup), and artifact `sha256`/`media_type` in the **llm
+prompt slot** (resolves to `""`). Clean reference names (`input.question`, `answer`)
+and clean inputs literal text pass the gate; only text that actually contains a
+sealed marker or a forbidden phrase is rejected, using the same matcher as prompt
+text. The `"system"` key of an inputs `$const` dict prompt is not scanned because it
+provably does not reach the model.
+
+Where opaque metadata **does** reach a prompt — the agent `$artifact` task under
+loom main, serialized whole as `str(dict)` — it is scanned as part of that whole
+text. This does not cause false positives: a clean 64-char hex `sha256` and an
+ordinary artifact name contain no sealed marker and no forbidden phrase, so they
+pass (pinned by `test_clean_digest_and_ordinary_name_no_false_positive`). The
+forbidden-phrase matcher operates on word/phrase patterns, not hex substrings.
 
 ## Registry-inheritance nuance (version-dependent)
 
@@ -104,24 +127,31 @@ parent-registered model received no prompt). In **loom main (PR #8)** the child
 inherits the parent registry (`Runner(child, store, executor, self.registry)`), so
 the child prompt does reach. The static gate scans child prompt surfaces
 recursively via `_nodes_deep` and fails closed regardless of the runtime registry
-behavior — it does not rely on the child executing. Both the `$state` name fix and
-the inputs literal-text fix apply to nested child nodes.
+behavior — it does not rely on the child executing. The `$state` name fix, the
+inputs literal-text fix, and the agent `$artifact` task fix all apply to nested
+child nodes.
 
-## Negative results / version caveats (reported, not changed here)
+## Version caveats and closed residual risk
 
-- **loom main agent `$artifact` task reaches as `str(dict)`**: with PR #9, an agent
+- **loom main agent `$artifact` task — now scanned (closed)**: with PR #9, an agent
   `config["task"]` or `inputs["task"]` of `{"$artifact": ...}` resolves to the raw
   artifact dict and `value.run(str(task))` serializes the whole dict — including
   the artifact **name**, `media_type`, and `sha256` — into the agent prompt. In
-  0.0.13 this path crashes (`TypeError`) and never reaches. The gate does not scan
-  `$artifact` (to avoid false positives on opaque `sha256`/`media_type`), so an
-  artifact **name** containing a sealed marker would reach an agent under loom main
-  without being flagged. This is a version-dependent residual risk introduced by
-  loom main's task-resolution fix, recorded here for a follow-up decision (e.g.
-  scanning only the artifact name, never the digest); it is not changed in this PR.
-- **`$state` name fallback is 0.0.13-only**: loom main resolves a missing `$state`
-  task key to `None`, so the reference name no longer reaches the agent there. The
-  gate keeps scanning the name as a conservative fail-closed choice across versions.
+  0.0.13 this path crashes (`TypeError`) and never reaches. The earlier residual
+  risk (a marker in the artifact name reaching an agent unflagged) is **closed by
+  scanning `str(task)` / `str(ref)` whole**, matching loom-side PR #15's granularity
+  ("the whole serialized dict is the text that reaches the model"). This is a
+  conservative over-scan under 0.0.13 (where the path crashes) and a real guard
+  under loom main. A clean 64-char hex digest and an ordinary artifact name contain
+  no marker/forbidden phrase, so they pass — pinned by
+  `tests/test_artifact_task_validation.py::test_clean_digest_and_ordinary_name_no_false_positive`.
+- **`$state` name fallback is 0.0.13-only (conservative over-scan under loom main)**:
+  in 0.0.13 a missing `$state` task key falls back to the reference **name**
+  (`state.get(task, task)`), which reaches the agent. loom main (PR #9) resolves a
+  missing `$state` key to `None` (`value.run(str(None))` → `"None"`), so the name no
+  longer reaches there. The gate **keeps** scanning the `$state` name across versions
+  as a conservative fail-closed over-scan; the #25 protection is not removed. Pinned
+  by `tests/test_artifact_task_validation.py::test_state_missing_key_none_under_loom_main_but_gate_conservative`.
 
 ## Undetermined
 
