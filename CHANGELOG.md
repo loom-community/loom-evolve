@@ -2,6 +2,25 @@
 
 ## Unreleased
 
+- R1 fix (bare-string agent task): `static_validate` now scans a bare-string
+  agent `config["task"]` with the same matcher and 12,000-character limit as other
+  prompt text, aligned with loom `governance._task_texts` (`isinstance(task, str) ->
+[task]`). loom main PR #18 (`chengyingshe/agent-task-validate-align`, unreleased)
+  types `AgentTask = ValueRef | str` and `AgentConfig._coerce_string_task` coerces a
+  plain string to `{"$const": value}`, so a bare-string task becomes a legal genotype
+  that `resolve_ref(str)` returns verbatim into `value.run(str(task))` → it reaches the
+  agent. `_prompts_and_tools` previously handled only `isinstance(task, dict)`, so once
+  PR #18 ships a sealed marker / forbidden instruction in a bare-string task would
+  bypass static validation (`valid=True`). Under loom-runtime 0.0.13 `AgentConfig.task`
+  is `ValueRef`, so `spec.validate()` already rejects this shape (`workflow:node_config`,
+  a schema reason, not a marker reason); scanning it is a harmless conservative
+  over-scan there — "conservative today, required once PR #18 ships", a not-yet-open but
+  already-planted bypass closed pre-emptively. Different root cause recorded, not fixed:
+  a bare string in `inputs["task"]` is rejected at `NodeBase` construction in both
+  versions (`NodeBase.inputs: dict[str, ValueRef]`, unchanged by PR #18), so it never
+  reaches and stays unscanned. Evidence and classification:
+  `docs/protocols/static-prompt-gate-surfaces.md`, `tests/test_bare_string_task_validation.py`.
+
 - R1 fix (artifact task granularity): `static_validate` now scans the agent-node
   `$artifact` task — both `config["task"]` and `inputs["task"]` — as the **whole
   serialized dict** (`str(task)` / `str(ref)`), matching loom-side PR #15's rule that
