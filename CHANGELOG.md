@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- R1 fix: `static_validate` now descends into subworkflow `spec_ref` child specs, so nested
+  llm prompts and agent task text meet the same sealed-marker, forbidden-instruction,
+  prompt-length and tool-allowlist gates as top-level nodes. Previously `_prompts_and_tools`
+  walked only `spec.nodes`, so a child prompt carried a sealed marker or a forbidden
+  instruction through static validation with zero constitutional violations at every nesting
+  depth tested (1–3), while identical top-level text was rejected. Traversal is iterative, so
+  deep nesting cannot exhaust the recursion limit. Requires the operator to have added
+  `subworkflow` to `allowed_node_types`; the default set still rejects the node type outright.
+  16 new zero-key regression tests. Not demonstrated: that a nested child prompt reaches a
+  model through loom-evolve's own executor — in local runs the child runner did not inherit
+  the parent capability registry, so this entry claims only the static-validation fix.
 - R1 fix: `static_validate` now also reads agent-node prompt text from `config["task"]`
   (`$const` / `$template`), the field `apply_patch(set_prompt)` writes for agent nodes.
   Previously only `config["prompt"]` was inspected, so an agent candidate could carry a
