@@ -2,6 +2,28 @@
 
 ## Unreleased
 
+- R1 fix: `static_validate` now scans the agent-node `config["task"]` `$state` reference
+  name for sealed markers and forbidden instructions (and counts it toward the
+  12,000-character prompt limit). Zero-key runtime tracing through `loom.workflow.Runner`
+  showed that when the referenced state key is missing, `runner._execute` falls back to the
+  reference name itself (`state.get(task, task)`) and hands that name to the agent as its task
+  prompt, so a sealed marker embedded in a `$state` name previously passed static validation
+  with zero constitutional violations and still reached the agent. The fix is reachability-gated:
+  surfaces proven _not_ to reach a prompt are deliberately not scanned and are pinned with
+  evidence + tests instead — llm `config["model"]["name"]` (capability-lookup only, yields
+  `unregistered_capability`, no model request), agent `$node`/`$artifact` tasks (the dict reaches
+  `state.get(dict, ...)` and raises `TypeError` before the agent is invoked), `$artifact.media_type`
+  / `$artifact.sha256` (opaque metadata), and llm `node.inputs` reference names (lookup keys; only
+  resolved values or an empty prompt flow). This avoids false positives on opaque identifiers such
+  as 64-char hex digests and model names. llm `prompt.user` reference dicts remain rejected by
+  `node_config` validation. The scan recurses into subworkflow child agent tasks via `_nodes_deep`;
+  the child Runner does not inherit the parent capability registry, but the gate fails closed
+  regardless. 20 new zero-key regression tests (4 red→green for the reachable `$state` name, 16
+  pinning unreachable/already-fail-closed/no-false-positive conclusions and runtime evidence).
+  Surface classification and evidence: `docs/protocols/static-prompt-gate-surfaces.md`. Reported
+  adjacent gap, not changed here: llm `node.inputs["prompt"] = {"$const": {"user": <text>}}` literal
+  prompt text reaches the model but is not scanned (a prompt-text bypass via inputs, distinct from
+  this reference-identifier gap).
 - R1 fix: `static_validate` now descends into subworkflow `spec_ref` child specs, so nested
   llm prompts and agent task text meet the same sealed-marker, forbidden-instruction,
   prompt-length and tool-allowlist gates as top-level nodes. Previously `_prompts_and_tools`
