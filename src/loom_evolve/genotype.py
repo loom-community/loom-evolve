@@ -205,10 +205,17 @@ def _prompts_and_tools(spec: WorkflowSpec) -> tuple[list[str], list[str]]:
             prompts.append(str(prompt))
         if node.type == "agent":
             # apply_patch stores an agent prompt in config["task"], so its literal text
-            # must reach the same gates as an llm prompt. Ref-only tasks carry no text.
+            # must reach the same gates as an llm prompt. A $state task is scanned too:
+            # runner._execute falls back to the reference NAME when the state key is
+            # missing (state.get(task, task)), handing that name to the agent as its
+            # prompt. $node/$artifact tasks are NOT scanned: the dict reaches
+            # state.get(dict, ...) and raises TypeError before the agent is invoked, so
+            # their names/metadata never reach a prompt (scanning opaque sha256/model
+            # identifiers would only add false positives). See
+            # tests/test_metadata_marker_validation.py for the zero-key evidence.
             task = config.get("task")
             if isinstance(task, dict):
-                for key in ("$const", "$template"):
+                for key in ("$const", "$template", "$state"):
                     if key in task:
                         prompts.append(str(task[key]))
             tools.extend(config.get("tools", []))
