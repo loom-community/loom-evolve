@@ -2,6 +2,24 @@
 
 ## Unreleased
 
+- R1 fix (artifact task granularity): `static_validate` now scans the agent-node
+  `$artifact` task — both `config["task"]` and `inputs["task"]` — as the **whole
+  serialized dict** (`str(task)` / `str(ref)`), matching loom-side PR #15's rule that
+  the scan granularity is the actual text reaching the prompt. Under loom main (PR #9)
+  `resolve_ref({"$artifact": ...})` returns the raw artifact dict and
+  `value.run(str(task))` serializes the whole dict — artifact **name**, `media_type`,
+  and `sha256` — into the agent prompt, so a sealed marker in the artifact name
+  previously passed static validation (`valid=True`) and reached the agent. Under
+  loom-runtime 0.0.13 the dict task raises `TypeError` and never reaches, so scanning
+  it is a conservative over-scan there. This closes the version-dependent residual
+  risk recorded in the inputs-path entry below. False positives are avoided by
+  scanning only what reaches: a clean 64-char hex `sha256` and an ordinary artifact
+  name contain no sealed marker / forbidden phrase and pass. The `$state` missing-key
+  name fallback is annotated as **0.0.13-only** (loom main resolves a missing key to
+  `None`); the #25 `$state` name scan is kept as a conservative over-scan, not removed.
+  Evidence and classification: `docs/protocols/static-prompt-gate-surfaces.md`,
+  `tests/test_artifact_task_validation.py`.
+
 - R1 fix (inputs path): `static_validate` now scans literal prompt text carried by
   `node.inputs` — llm `inputs["prompt"]` (`$const` dict `user` / plain str, `$template`)
   and agent `inputs["task"]` (`$const` str, `$template`, `$const` dict) — for sealed
@@ -17,9 +35,9 @@
   (data flow). Conclusions are tagged by loom-runtime version: the llm inputs gap and fix
   apply to both 0.0.13 and loom main; agent `$const` dict tasks reach under loom main
   (PR #9) and are a conservative over-scan under 0.0.13; nested child prompts reach under
-  loom main (PR #8) but are scanned fail-closed regardless. Recorded negative result: under
-  loom main an agent `$artifact` task serializes the artifact dict (incl. name) into the
-  agent prompt — a version-dependent residual risk noted for follow-up, not changed here.
+  loom main (PR #8) but are scanned fail-closed regardless. Recorded negative result
+  (now closed by the artifact-task granularity entry above): under loom main an agent
+  `$artifact` task serializes the artifact dict (incl. name) into the agent prompt.
   Evidence and classification: `docs/protocols/static-prompt-gate-surfaces.md`,
   `tests/test_inputs_prompt_validation.py`.
 
