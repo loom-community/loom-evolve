@@ -23,12 +23,18 @@ Proven unreachable -> pinned, NOT scanned
     (``_capability_name`` -> ``registry.get(name, "llm")``). An unregistered name
     yields ``{"error": {"code": "unregistered_capability", ...}}`` and no model
     request is ever built. Recorded llm prompts == [].
-  * agent ``config["task"] = {"$node": ...}`` / ``{"$artifact": ...}``: the dict
-    survives ``task.get("$state", task)`` and is passed to ``state.get(dict, ...)``
-    which raises ``TypeError: unhashable type: 'dict'``; the node terminates with
-    that error and the agent is never invoked. Recorded agent tasks == [].
-  * ``$artifact.media_type`` / ``$artifact.sha256``: opaque metadata carried in the
-    reference dict; never substituted into prompt text on any reachable path.
+  * agent ``config["task"] = {"$node": ...}``: the dict survives
+    ``task.get("$state", task)`` and is passed to ``state.get(dict, ...)`` which
+    raises ``TypeError: unhashable type: 'dict'`` (0.0.13); the agent is never
+    invoked. Under loom main ``resolve_ref`` resolves the node output (data flow),
+    so the reference name still never reaches as text. Recorded agent tasks == [].
+    (The agent ``$artifact`` task is DIFFERENT: under loom main PR #9 it serializes
+    the whole dict into the agent prompt and IS now scanned — see
+    ``test_agent_artifact_task_name_marker_scanned`` and
+    ``tests/test_artifact_task_validation.py``.)
+  * ``$artifact.media_type`` / ``$artifact.sha256`` in the llm prompt slot: opaque
+    metadata; never substituted into llm prompt text on any reachable path. (In the
+    agent task slot they are part of the scanned ``str(dict)`` under loom main.)
   * llm ``node.inputs`` reference names (``$state``/``$node``/``$artifact``): the
     name is a lookup key. ``$state`` resolves to the stored VALUE (data flow, not
     the name); ``$artifact`` resolves to the raw dict whose ``.get("user", "")`` is
@@ -154,10 +160,15 @@ def test_agent_node_task_name_marker_not_scanned():
     assert "prompt:sealed_marker" not in result.errors
 
 
-def test_agent_artifact_task_name_marker_not_scanned():
+def test_agent_artifact_task_name_marker_scanned():
+    # Revised by the artifact-task PR: under loom main (PR #9) resolve_ref($artifact)
+    # returns the raw dict and value.run(str(task)) serializes the whole dict (incl.
+    # the name) into the agent prompt, so the name IS scanned (aligned with loom-side
+    # PR #15). 0.0.13 crashes on the dict task; scanning is a conservative over-scan
+    # there. See tests/test_artifact_task_validation.py.
     result = validate(agent_candidate({"$artifact": MARKER, "media_type": "text/plain",
                                        "sha256": "ab" * 32}))
-    assert "prompt:sealed_marker" not in result.errors
+    assert "prompt:sealed_marker" in result.errors
 
 
 def test_llm_inputs_state_name_marker_not_scanned():
