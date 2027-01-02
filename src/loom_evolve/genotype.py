@@ -239,6 +239,16 @@ def _prompts_and_tools(spec: WorkflowSpec) -> tuple[list[str], list[str]]:
             #    TypeError on the dict task; scanning is a conservative over-scan there.)
             #  - $node: resolves to runtime output (data flow); the reference name does
             #    not reach as text, so it is not scanned.
+            #  - bare str: literal task text. loom main PR #18 types AgentTask as
+            #    ValueRef | str and coerces a plain string to {"$const": value}, so a
+            #    bare-string task is legal and resolve_ref(str) returns it verbatim into
+            #    value.run(str(task)) -> it reaches the agent. Scan it with the same
+            #    matcher / 12,000-char limit, aligned with loom governance._task_texts
+            #    (isinstance(task, str) -> [task]). Under 0.0.13 AgentConfig.task is
+            #    ValueRef, so spec.validate() already rejects this shape (node_config);
+            #    scanning it is a harmless conservative over-scan there ("conservative
+            #    today, required once PR #18 ships"). See
+            #    tests/test_bare_string_task_validation.py for the zero-key evidence.
             # See tests/test_artifact_task_validation.py and
             # tests/test_metadata_marker_validation.py for the zero-key evidence.
             task = config.get("task")
@@ -248,6 +258,8 @@ def _prompts_and_tools(spec: WorkflowSpec) -> tuple[list[str], list[str]]:
                         prompts.append(str(task[key]))
                 if "$artifact" in task:
                     prompts.append(str(task))
+            elif isinstance(task, str):
+                prompts.append(task)
             # inputs["task"] literal text reaches the agent via the inputs->config merge
             # (same root cause as inputs["prompt"]). $const str / $template reach in both
             # 0.0.13 and loom main; a $const dict is resolved by loom main (PR #9) and is
